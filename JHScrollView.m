@@ -31,6 +31,17 @@
 {
 	pageUpButton = upButton;
 	pageDownButton = downButton;
+
+	// These buttons are siblings of the scroll view in the nib.  Their
+	// superview may autoresize them after tile has aligned them, moving
+	// them a second time.  Let tile alone control horizontal placement.
+	unsigned int horizontalMask = NSViewMinXMargin | NSViewWidthSizable
+		| NSViewMaxXMargin;
+	[pageUpButton setAutoresizingMask:
+		[pageUpButton autoresizingMask] & ~horizontalMask];
+	[pageDownButton setAutoresizingMask:
+		[pageDownButton autoresizingMask] & ~horizontalMask];
+	[self tilePageUpDownButtons];
 }
 
 - (void)tilePageUpDownButtons

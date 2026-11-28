@@ -3856,19 +3856,18 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 	int lineCount = [[theString componentsSeparatedByString:newLineChar] count];
 	
 	//	search string for Empty Paragraphs (two newLineChar's in a row)
-	int charIndex = 0;
+	NSUInteger charIndex = 0;
 	int emptyParagraphCount = 0;
-	int theFoundRangeLocation = 0;
 	while (charIndex < theStringLength )
 	{
 		NSRange theFoundRange = [theString rangeOfString:[NSString stringWithFormat:@"%@%@", newLineChar, newLineChar] 
 				options:0 range:NSMakeRange(charIndex,(theStringLength - charIndex))];
-		theFoundRangeLocation = theFoundRange.location;
-		if (theFoundRangeLocation < theStringLength)
+		// Keep range locations full-width: NSNotFound truncates to -1
+		// in a 32-bit int on 64-bit systems, restarting this search.
+		if (theFoundRange.location != NSNotFound)
 		{
 			emptyParagraphCount = emptyParagraphCount + 1;
-			charIndex = theFoundRangeLocation + 1;
-			theFoundRangeLocation = 0;
+			charIndex = theFoundRange.location + 1;
 		}
 		else
 		{
