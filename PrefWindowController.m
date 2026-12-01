@@ -35,6 +35,19 @@
 + (void)initialize
 {
 	if (self != [PrefWindowController class]) return;
+#ifdef GNUSTEP
+  NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+  if (![defaults boolForKey:@"BeanSafeFormatsVersion1"])
+    {
+      /* Preserve the old default format when removing unsupported entries. */
+      NSInteger oldIndex =
+        [defaults integerForKey:@"prefDefaultSaveFormatIndex"];
+      NSInteger mapping[] = {0, 1, 0, 2, 0, 0, 3, 4};
+      NSInteger index = oldIndex >= 0 && oldIndex < 8 ? mapping[oldIndex] : 0;
+      [defaults setInteger:index forKey:@"prefDefaultSaveFormatIndex"];
+      [defaults setBool:YES forKey:@"BeanSafeFormatsVersion1"];
+    }
+#endif
 	//the path points to a plist file inside the app's resource folder that has factory defaults
 	NSString *defaultsPath = [[NSBundle mainBundle] pathForResource:@"defaults" ofType:@"plist"];
 	//create a dictionary containing the defaults
@@ -162,7 +175,8 @@
 	//this binding is done manually since we create the popup's items from scratch
 	formatIndex = [[defaults objectForKey:@"prefDefaultSaveFormatIndex"] intValue];
 	//select item based on saved user defaults
-	if (formatIndex < [docTypes count])
+	if (formatIndex >= 0
+      && formatIndex < [defaultSaveFormatPopupButton numberOfItems])
 	{
 		[defaultSaveFormatPopupButton selectItemAtIndex:formatIndex];
 	}

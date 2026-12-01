@@ -63,7 +63,11 @@ static JHDocumentController *sharedInstance = nil;
 	//	get array of doc type dictionaries from info.plist in bundle
 	NSArray *docTypes = [[NSBundle mainBundle] objectForInfoDictionaryKey: @"CFBundleDocumentTypes"];
 	//	get doc type with matching index (list is populated from array in order of array in info.plist, so should work)
+	if (formatIndex < 0 || formatIndex >= [docTypes count])
+    formatIndex = 0;
 	id defaultDocType = [docTypes objectAtIndex:formatIndex];
+  if (![[defaultDocType objectForKey:@"CFBundleTypeRole"] isEqual:@"Editor"])
+    defaultDocType = [docTypes objectAtIndex:0];
 
 	//	get the string name for the doc type from the dictionary for the doc type
 	type = [defaultDocType objectForKey: @"CFBundleTypeName"];

@@ -45,6 +45,9 @@
 
 - (void)dealloc
 {
+#ifdef GNUSTEP
+  DESTROY(printingBackgrounds);
+#endif
   [backgroundColor release];
   [super dealloc];
 }
@@ -441,8 +444,47 @@
     return paperSize;
 }
 
+#ifdef GNUSTEP
+- (NSPoint)locationOfPrintRect:(NSRect)rect
+{
+  NSPrintInfo *info = [[NSPrintOperation currentOperation] printInfo];
+  return NSMakePoint([info leftMargin],
+    [info paperSize].height - [info topMargin] - rect.size.height);
+}
+
+- (void)beginDocument
+{
+  NSMutableArray *states = [NSMutableArray array];
+  NSEnumerator *views = [[self subviews] objectEnumerator];
+  NSView *view;
+  while ((view = [views nextObject]))
+    if ([view isKindOfClass:[NSTextView class]])
+      [states addObject:[NSArray arrayWithObjects:view,
+        [NSNumber numberWithBool:[(NSTextView *)view drawsBackground]], nil]];
+  ASSIGNCOPY(printingBackgrounds, states);
+  NSEnumerator *entries = [printingBackgrounds objectEnumerator];
+  NSArray *entry;
+  while ((entry = [entries nextObject]))
+    [[entry objectAtIndex:0] setDrawsBackground:NO];
+  [super beginDocument];
+}
+
+- (void)endDocument
+{
+  [super endDocument];
+  NSEnumerator *entries = [printingBackgrounds objectEnumerator];
+  NSArray *entry;
+  while ((entry = [entries nextObject]))
+    [[entry objectAtIndex:0] setDrawsBackground:
+      [[entry objectAtIndex:1] boolValue]];
+  DESTROY(printingBackgrounds);
+}
+
+#endif
+
 - (BOOL)knowsPageRange:(NSRangePointer)aRange
 {
+    aRange->location = 1;
     aRange->length = numberOfPages; 
 	return YES;
 }

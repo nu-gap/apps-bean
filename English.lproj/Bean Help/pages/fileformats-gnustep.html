@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bean on GNUstep: saving and recovery</title>
+<style>
+body { font: 16px/1.5 sans-serif; max-width: 48em; margin: 3em auto;
+       padding: 0 1em; color: #222; background: white; }
+table { border-collapse: collapse; }
+th, td { padding: .6em; border-bottom: 1px solid #ccc; text-align: left; }
+</style>
+</head>
+<body>
+<h1>Saving and recovery on GNUstep</h1>
+<table>
+<tr><th>Format</th><th>What it preserves</th></tr>
+<tr><td>RTFD / Bean</td><td>Rich text, inline images and page settings.
+Use these formats for documents containing pictures.</td></tr>
+<tr><td>RTF</td><td>Formatted text and page settings. Use RTFD for images.
+Complex features from other word processors may not survive conversion.</td></tr>
+<tr><td>TXT / custom extension</td><td>Plain text in the selected encoding.
+Formatting, images and page settings are not saved.</td></tr>
+<tr><td>HTML</td><td>Editable HTML source, not a rendered web page.</td></tr>
+<tr><td>PDF export</td><td>Printed pages for sharing, not further editing
+in Bean. Save the editable source separately.</td></tr>
+</table>
+<p>Word DOC, WordML, WebArchive, DOCX and ODT are not supported document
+formats in this GNUstep build. They are not offered as save formats.</p>
+<h2>Automatic recovery</h2>
+<p>Bean writes a private recovery copy every 30 seconds while a document
+has unsaved changes, including new drafts that have never been named.
+After an interruption, the next launch opens available recovery copies as
+unsaved documents. Save them to a location you choose. The original files
+are not overwritten by recovery.</p>
+<p>Saving successfully or deliberately closing a document removes its
+recovery copy. Work since the last recovery interval can still be lost.
+Recovery copies live in your GNUstep Application Support/Bean/Recovery
+folder. A recovery error is reported and retried; save manually if it occurs.</p>
+<p>The optional Get Info autosave and dated-backup features remain available.
+They create separate files beside an already named document. A recovery
+copy does not mark the document as saved.</p>
+<h2>Lists and spelling</h2>
+<p>Bullet and numbered lists use visible text markers and paragraph indents
+so that their appearance survives saving. They do not automatically
+renumber after editing.</p>
+<p>Spell checking requires a GNUstep spelling service built with Aspell
+support and an installed dictionary. Select its language in the spelling
+panel. A service built without Aspell is only a stub and cannot check words.</p>
+</body>
+</html>

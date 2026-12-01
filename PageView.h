@@ -26,6 +26,8 @@
 
 @interface PageView : NSView
 {
+    NSArray *printingBackgrounds;
+
     //object pointers
 	NSColor *backgroundColor;
 	NSColor *textViewBackgroundColor;

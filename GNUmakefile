@@ -9,7 +9,7 @@ endif
 include $(GNUSTEP_MAKEFILES)/common.make
 
 APP_NAME = Bean
-Bean_OBJC_FILES = main.m MyDocument.m PageView.m JHScrollView.m \
+Bean_OBJC_FILES = BeanSafety.m main.m MyDocument.m PageView.m JHScrollView.m \
     InspectorController.m PrefWindowController.m JHLayoutManager.m \
     KBWordCountingTextStorage.m ServicesObject.m Controller.m \
     EncodeRTFwithPictures.m NSCursorExtensions.m JHScroller.m \
@@ -24,8 +24,8 @@ Bean_LOCALIZED_RESOURCE_FILES = MainMenu.nib MyDocument.nib MarginSheet.nib \
     ServicesMenu.strings Credits.rtf
 Bean_MAIN_MODEL_FILE = MainMenu.nib
 Bean_APPLICATION_ICON = icn-beanapp.icns
-# BeanInfo.plist links to the shared Info.plist; GNUstep Make discovers and
-# merges it automatically, including the document types needed by File > New.
+# BeanInfo.plist is the GNUstep format list; Info.plist remains the Cocoa
+# project input. Keep shared application metadata in both files consistent.
 
 include $(GNUSTEP_MAKEFILES)/application.make
 

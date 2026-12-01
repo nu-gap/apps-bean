@@ -35,6 +35,12 @@
 
 @interface MyDocument : NSDocument
 {
+	NSTimer *recoveryTimer;
+	NSString *recoveryPath;
+	NSString *recoverySourceName;
+	BOOL recoveryFailureReported;
+	int recoveryLockFD;
+
 	//objects
 	JHLayoutManager *layoutManager;
 	KBWordCountingTextStorage *textStorage;
@@ -202,6 +208,13 @@
 	unichar DOUBLE_OPEN_QUOTE;
 	unichar DOUBLE_CLOSE_QUOTE;
 }
+
++ (NSString *)recoveryDirectory;
++ (void)recoverInterruptedDocuments;
+- (BOOL)writeRecoverySnapshot:(NSError **)error;
+- (void)recoveryTick:(NSTimer *)timer;
+- (void)discardRecoverySnapshot;
+
 
 /* object accessors */
 -(JHLayoutManager *)layoutManager;

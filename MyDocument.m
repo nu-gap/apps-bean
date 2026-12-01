@@ -107,7 +107,245 @@ const int kMyAppCreatorCode = 0;
 const OSType kMyAppCreatorCode = 'bEAN';
 #endif
 
+#ifdef GNUSTEP
+#import "BeanSafety.h"
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#include <errno.h>
+#endif
+
+#ifndef GNUSTEP
+#ifndef AUTORELEASE
+#define AUTORELEASE(object) [(object) autorelease]
+#endif
+#endif
+
 @implementation MyDocument
+
+#ifdef GNUSTEP
+/* Only advertise formats exercised by the GNUstep converters. */
++ (NSArray *)readableTypes
+{
+  return [NSArray arrayWithObjects:RTFDDoc, BeanDoc, RTFDoc, TXTDoc,
+    TXTwExtDoc, HTMLDoc, nil];
+}
+
++ (NSArray *)writableTypes
+{
+  return [self readableTypes];
+}
+
+- (BOOL)writeSafelyToURL:(NSURL *)url ofType:(NSString *)type
+       forSaveOperation:(NSSaveOperationType)operation error:(NSError **)error
+{
+  /* NSDocument's GNUstep implementation moves the original out of the way
+     before writing. Keep it in place until our staged write succeeds. */
+  if ([self keepBackupFile] && operation == NSSaveOperation
+      && [[NSFileManager defaultManager] fileExistsAtPath:[url path]])
+    {
+      NSString *path = [url path];
+      NSString *backup = [[[path stringByDeletingPathExtension]
+        stringByAppendingString:@"~"]
+        stringByAppendingPathExtension:[path pathExtension]];
+      NSFileWrapper *original = AUTORELEASE([[NSFileWrapper alloc]
+        initWithPath:path]);
+      if (!BeanWriteWrapper(original, backup, error)) return NO;
+    }
+  if (![self writeToURL:url ofType:type error:error]) return NO;
+  if (operation == NSSaveOperation || operation == NSSaveAsOperation)
+    {
+      [self setFileURL:url];
+      [self setFileType:type];
+      [self setCurrentFileType:type];
+      [self updateChangeCount:NSChangeCleared];
+    }
+  else if (operation == NSAutosaveOperation)
+    [self setAutosavedContentsFileURL:url];
+  return YES;
+}
+
+- (BOOL)writeToURL:(NSURL *)url ofType:(NSString *)type
+            error:(NSError **)error
+{
+  if (![[[self class] writableTypes] containsObject:type] || ![url isFileURL])
+    {
+      if (error != NULL)
+        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:512
+          userInfo:[NSDictionary dictionaryWithObject:
+            @"Choose RTFD, Bean, RTF or plain text and a local destination."
+            forKey:NSLocalizedDescriptionKey]];
+      return NO;
+    }
+  if (error != NULL) *error = nil;
+  NSFileWrapper *wrapper = [self fileWrapperOfType:type error:error];
+  if (wrapper == nil)
+    {
+      if (error != NULL && *error == nil)
+        *error = [NSError errorWithDomain:NSCocoaErrorDomain code:512
+          userInfo:[NSDictionary dictionaryWithObject:
+            @"The document could not be encoded in the selected format."
+            forKey:NSLocalizedDescriptionKey]];
+      return NO;
+    }
+  return BeanWriteWrapper(wrapper, [url path], error);
+}
+
++ (NSString *)recoveryDirectory
+{
+  return BeanRecoveryDirectory();
+}
+
+- (BOOL)writeRecoverySnapshot:(NSError **)error
+{
+  NSString *directory = [[self class] recoveryDirectory];
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSDictionary *permissions = [NSDictionary dictionaryWithObject:
+    [NSNumber numberWithInt:0700] forKey:NSFilePosixPermissions];
+  if (![manager createDirectoryAtPath:directory withIntermediateDirectories:YES
+      attributes:permissions error:error])
+    return NO;
+  if (recoveryPath == nil)
+    {
+      NSString *name = [NSString stringWithFormat:@"%d-%@.rtfd", getpid(),
+        [[NSProcessInfo processInfo] globallyUniqueString]];
+      ASSIGNCOPY(recoveryPath,
+        [directory stringByAppendingPathComponent:name]);
+      NSString *lock = [recoveryPath stringByAppendingString:@".lock"];
+      recoveryLockFD = open([lock fileSystemRepresentation],
+        O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+      if (recoveryLockFD < 0 || flock(recoveryLockFD, LOCK_EX | LOCK_NB) != 0)
+        {
+          int code = errno;
+          if (recoveryLockFD >= 0) close(recoveryLockFD);
+          recoveryLockFD = -1;
+          DESTROY(recoveryPath);
+          if (error != NULL)
+            *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:code
+              userInfo:nil];
+          return NO;
+        }
+    }
+  /* Use a lossless package regardless of the source format. */
+  NSFileWrapper *wrapper = [self fileWrapperOfType:RTFDDoc error:error];
+  if (wrapper != nil)
+    {
+      NSString *name = recoverySourceName ? recoverySourceName :
+        ([self displayName] ? [self displayName] : @"Untitled");
+      NSDictionary *metadata = [NSDictionary dictionaryWithObjectsAndKeys:
+        name, @"Name",
+        [self fileName] ? [self fileName] : @"", @"OriginalPath", nil];
+      NSData *data = [NSPropertyListSerialization dataFromPropertyList:metadata
+        format:NSPropertyListXMLFormat_v1_0 errorDescription:NULL];
+      [wrapper addRegularFileWithContents:data
+        preferredFilename:@"BeanRecovery.plist"];
+    }
+  return BeanWriteWrapper(wrapper, recoveryPath, error);
+}
+
+- (void)recoveryTick:(NSTimer *)timer
+{
+  if (![self isDirty] && ![self isDocumentEdited]) return;
+  NSError *error = nil;
+  if (![self writeRecoverySnapshot:&error])
+    {
+      if (!recoveryFailureReported)
+        {
+          recoveryFailureReported = YES;
+          NSBeginAlertSheet(@"Recovery copy could not be saved", @"OK",
+            nil, nil, docWindow, nil, NULL, NULL, NULL,
+            @"%@. Save your document manually; Bean will retry recovery.",
+            [error localizedDescription]);
+        }
+    }
+  else
+    recoveryFailureReported = NO;
+}
+
+- (void)discardRecoverySnapshot
+{
+  if (recoveryPath != nil)
+    {
+      [[NSFileManager defaultManager] removeItemAtPath:recoveryPath error:NULL];
+      [[NSFileManager defaultManager] removeItemAtPath:
+        [recoveryPath stringByAppendingString:@".lock"] error:NULL];
+    }
+  if (recoveryLockFD >= 0) close(recoveryLockFD);
+  recoveryLockFD = -1;
+  DESTROY(recoveryPath);
+  DESTROY(recoverySourceName);
+}
+
++ (void)recoverInterruptedDocuments
+{
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSString *directory = [self recoveryDirectory];
+  NSArray *names = [manager contentsOfDirectoryAtPath:directory error:NULL];
+  NSEnumerator *enumerator = [names objectEnumerator];
+  NSString *name;
+  while ((name = [enumerator nextObject]))
+    {
+      if (![[name pathExtension] isEqual:@"rtfd"]) continue;
+      NSString *path = [directory stringByAppendingPathComponent:name];
+      NSString *lock = [path stringByAppendingString:@".lock"];
+      int descriptor = open([lock fileSystemRepresentation],
+        O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+      if (descriptor < 0) continue;
+      /* A lock survives PID reuse and is released automatically on a crash. */
+      if (flock(descriptor, LOCK_EX | LOCK_NB) != 0)
+        {
+          close(descriptor);
+          continue;
+        }
+      NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:
+        [path stringByAppendingPathComponent:@"BeanRecovery.plist"]];
+      NSError *error = nil;
+      MyDocument *document = nil;
+      @try
+        {
+          document = [[self alloc]
+            initWithContentsOfURL:[NSURL fileURLWithPath:path]
+            ofType:RTFDDoc error:&error];
+        }
+      @catch (NSException *exception)
+        {
+          NSLog(@"Could not read recovery copy %@: %@", path, exception);
+        }
+      if (document == nil)
+        {
+          NSLog(@"Recovery copy retained at %@: %@", path, error);
+          close(descriptor);
+          continue;
+        }
+      [document makeWindowControllers];
+      NSString *sourceName = [metadata objectForKey:@"Name"];
+      if ([sourceName isKindOfClass:[NSString class]])
+        ASSIGNCOPY(document->recoverySourceName, sourceName);
+      [document setFileURL:nil];
+      [document setFileType:RTFDDoc];
+      [document setCurrentFileType:RTFDDoc];
+      [document setIsDocumentSaved:NO];
+      [document setIsTransientDocument:NO];
+      [document setDocEdited:YES];
+      [document updateChangeCount:NSChangeDone];
+      /* Claim a new snapshot before removing the interrupted session's copy. */
+      if ([document writeRecoverySnapshot:&error])
+        {
+          [manager removeItemAtPath:path error:NULL];
+          [manager removeItemAtPath:lock error:NULL];
+        }
+      close(descriptor);
+      [[NSDocumentController sharedDocumentController] addDocument:document];
+      [document showWindows];
+      NSString *name = document->recoverySourceName;
+      [[[document firstTextView] window] setTitle:
+        [@"Recovered — " stringByAppendingString:name ? name : @"Untitled"]];
+      RELEASE(document);
+    }
+}
+
+#endif
+
 
 #pragma mark -
 #pragma mark ---- Init, Dealloc, Load Nib ----
@@ -120,6 +358,7 @@ const OSType kMyAppCreatorCode = 'bEAN';
 	self = [super init];
 	if (self)
 	{
+    recoveryLockFD = -1;
 		//	load MyDocument.nib
 		if (![NSBundle loadNibNamed:@"MyDocument" owner:self])
 		{
@@ -230,6 +469,11 @@ const OSType kMyAppCreatorCode = 'bEAN';
 
 - (void)dealloc
 {
+#ifdef GNUSTEP
+  if (recoveryLockFD >= 0) close(recoveryLockFD);
+  DESTROY(recoveryPath);
+  DESTROY(recoverySourceName);
+#endif
 	
 	[[NSNotificationCenter defaultCenter] removeObserver:self];
 	[[self firstTextView] setDelegate:nil];
@@ -464,6 +708,14 @@ const OSType kMyAppCreatorCode = 'bEAN';
 	//	apply user Preferences 
 	[self applyPrefs:self];
 	[self setupToolbar];
+	// Attaching the toolbar can enlarge the window. Restore its saved
+	// frame only after the toolbar has been installed.
+	NSValue *savedViewSize =
+		[docAttributes objectForKey:NSViewSizeDocumentAttribute];
+	if (savedViewSize)
+	{
+		[self setViewSize:[savedViewSize sizeValue]];
+	}
 	//	figure inital numbers
 	[self liveWordCount:nil];
 	//	zero out text string
@@ -499,8 +751,12 @@ const OSType kMyAppCreatorCode = 'bEAN';
 	//	call super
 	result = [super saveToURL:absoluteURL ofType:typeName forSaveOperation:saveOperation error:outError];
 	//	bookkeeping if save was successful
-	if (result)
+	if (result && (saveOperation == NSSaveOperation
+      || saveOperation == NSSaveAsOperation))
 	{
+#ifdef GNUSTEP
+    [self discardRecoverySnapshot];
+#endif
 		//	mark document as saved
 		[self setIsDocumentSaved:YES];
 		//	FIXME: use NSWindow's implementation of this??
@@ -513,6 +769,7 @@ const OSType kMyAppCreatorCode = 'bEAN';
 		//	file was saved, so backup is necessary *IF* createDatedBackup==YES
 		[self setNeedsDatedBackup:YES];
 	}
+	if (!result) [self setDocEdited:YES];
 	return result;
 }
 
@@ -1273,12 +1530,6 @@ NSString *universalTypeForFile(NSString *filename)
 -(void)setDocumentAttributes
 {
 	id val, paperSizeVal;
-	//	get viewSize (window size)
-	if (val = [docAttributes objectForKey:NSViewSizeDocumentAttribute]) 
-	{
-		[self setViewSize:[val sizeValue]];
-	}
-	
 	//	get paperSize
 	if (val = [docAttributes objectForKey:NSPaperSizeDocumentAttribute])
 	{
@@ -3400,6 +3651,9 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 	//	don't allow export if file was never saved (no filename)
 	else if (action == @selector(saveRTFwithPictures:))
 	{
+#ifdef GNUSTEP
+    if ([userInterfaceItem tag] != 0) return NO;
+#endif
 		if ([self fileName]==nil || ![textStorage containsAttachments]) return NO;
 	}
 	else if (action == @selector(revertDocumentToSaved:))
@@ -4042,8 +4296,10 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 		[infoSheetEncodingButton setHidden:YES];
 	}
 	//	show the sheet
-	[NSApp beginSheet:infoSheet modalForWindow:docWindow modalDelegate:self didEndSelector:NULL contextInfo:nil];
-	[infoSheet orderFront:sender];
+	// beginSheet displays the panel on both Cocoa and GNUstep.  GNUstep
+	// returns only after it closes; ordering it front then reopens it.
+	[NSApp beginSheet:infoSheet modalForWindow:docWindow modalDelegate:self
+		didEndSelector:NULL contextInfo:nil];
 }
 
 //show Properties sheet
@@ -4685,9 +4941,14 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 		[pdfPrintInfo setHorizontalPagination: NSAutoPagination];
 		[pdfPrintInfo setVerticalPagination: NSAutoPagination];
 		[pdfPrintInfo setVerticallyCentered:NO];
-		printOp = [NSPrintOperation
-					printOperationWithView:[theScrollView documentView]
-					printInfo:pdfPrintInfo ];				
+		#ifdef GNUSTEP
+    NSView *pages = [theScrollView documentView];
+    printOp = [NSPrintOperation PDFOperationWithView:pages
+      insideRect:[pages bounds] toPath:theExportPath printInfo:pdfPrintInfo];
+#else
+    printOp = [NSPrintOperation printOperationWithView:
+      [theScrollView documentView] printInfo:pdfPrintInfo];
+#endif
 		[printOp setShowPanels:NO];
 		[printOp runOperationModalForWindow:[ [theScrollView documentView] window]
 					delegate:self
@@ -4926,8 +5187,11 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 	NSSize scrollViewSize;
 	scrollViewSize = [NSScrollView frameSizeForContentSize:size hasHorizontalScroller:[theScrollView hasHorizontalScroller] 
 				hasVerticalScroller:[theScrollView hasVerticalScroller] borderType:[theScrollView borderType]];
-	[window setContentSize:scrollViewSize];
-	[window setFrameTopLeftPoint:NSMakePoint(origWindowFrame.origin.x, NSMaxY(origWindowFrame))];
+	// theViewSize encodes the window frame, not its content area.  Using
+	// setContentSize here adds the title/toolbar height on every reload.
+	origWindowFrame.origin.y = NSMaxY(origWindowFrame) - scrollViewSize.height;
+	origWindowFrame.size = scrollViewSize;
+	[window setFrame:origWindowFrame display:NO];
 }
 
 #pragma mark -
@@ -4953,6 +5217,56 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 //	turn text paragraph(s) into list items with specified markers without user going through 'List Marker' panel
 - (IBAction)specialTextListAction:(id)sender
 {
+#ifdef GNUSTEP
+  /* GNUstep's RTF converter does not preserve NSTextList attributes.
+     Store visible markers as text, with ordinary paragraph indents. */
+  NSTextView *view = [self firstTextView];
+  if (![view isEditable]) return;
+  NSRange range = [[view string] paragraphRangeForRange:[view selectedRange]];
+  NSMutableAttributedString *replacement = AUTORELEASE(
+    [[NSMutableAttributedString alloc] initWithAttributedString:
+      [textStorage attributedSubstringFromRange:range]]);
+  NSUInteger offset = 0;
+  NSUInteger number = 1;
+  do
+    {
+      NSString *marker = [sender tag] == 0 ? @"•\t" :
+        [NSString stringWithFormat:@"%lu.\t", (unsigned long)number];
+      NSDictionary *current = [replacement length] > offset ?
+        [replacement attributesAtIndex:offset effectiveRange:NULL] :
+        [view typingAttributes];
+      NSMutableDictionary *attributes =
+        [NSMutableDictionary dictionaryWithDictionary:current];
+      NSParagraphStyle *oldStyle = [attributes objectForKey:
+        NSParagraphStyleAttributeName];
+      NSMutableParagraphStyle *style = AUTORELEASE(
+        [(oldStyle ? oldStyle : [NSParagraphStyle defaultParagraphStyle])
+          mutableCopy]);
+      [style setTextLists:[NSArray array]];
+      [style setFirstLineHeadIndent:0];
+      [style setHeadIndent:28];
+      NSTextTab *tab = AUTORELEASE([[NSTextTab alloc]
+        initWithType:NSLeftTabStopType location:28]);
+      [style setTabStops:[NSArray arrayWithObject:tab]];
+      [attributes setObject:style forKey:NSParagraphStyleAttributeName];
+      NSAttributedString *prefix = AUTORELEASE([[NSAttributedString alloc]
+        initWithString:marker attributes:attributes]);
+      [replacement insertAttributedString:prefix atIndex:offset];
+      NSRange paragraph = [[replacement string]
+        paragraphRangeForRange:NSMakeRange(offset, 0)];
+      [replacement addAttribute:NSParagraphStyleAttributeName value:style
+        range:paragraph];
+      offset = NSMaxRange(paragraph);
+      number++;
+    }
+  while (offset < [replacement length]);
+  [view setSelectedRange:range];
+  [view insertText:replacement];
+  [view setSelectedRange:NSMakeRange(range.location, [replacement length])];
+  [[self undoManager] setActionName:@"List"];
+  return;
+#else
+
 	//	native List action is smarter, but less intuitive;
 	//	note: this works on first selected range only (List... works on selectedRanges)
 	NSTextList *theList = nil;
@@ -5072,6 +5386,7 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 	[[self firstTextView] paste:nil];
 	//	restore the previous selected range
 	[[self firstTextView] setSelectedRange:theSelectedRange];
+#endif
 }
 
 #pragma mark -
@@ -5334,6 +5649,11 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 
 -(void)windowWillClose:(NSNotification *)theNotification
 {
+#ifdef GNUSTEP
+  [recoveryTimer invalidate];
+  DESTROY(recoveryTimer);
+  [self discardRecoverySnapshot];
+#endif
 	//	we invalidate timer here, or else dealloc doesn't get called (because the target of the timer
 	//	is self (MyDocument), and so self is retained and never gets released (got that?)
 	if (autosaveTimer)
@@ -5406,6 +5726,30 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 
 -(BOOL)backupDocument
 {
+#ifdef GNUSTEP
+  NSString *source = [self fileName];
+  if (source == nil) return NO;
+  NSDateFormatter *formatter = AUTORELEASE([[NSDateFormatter alloc] init]);
+  [formatter setDateFormat:@"yyyy-MM-dd"];
+  NSString *stem = [source stringByDeletingPathExtension];
+  NSString *extension = [source pathExtension];
+  NSString *date = [formatter stringFromDate:[NSDate date]];
+  NSFileManager *manager = [NSFileManager defaultManager];
+  NSUInteger number;
+  for (number = 1; number <= 1000; number++)
+    {
+      NSString *path = [NSString stringWithFormat:@"%@.%@ %lu", stem, date,
+        (unsigned long)number];
+      if ([extension length]) path = [path stringByAppendingPathExtension:
+        extension];
+      if ([manager fileExistsAtPath:path]) continue;
+      NSFileWrapper *wrapper = AUTORELEASE([[NSFileWrapper alloc]
+        initWithPath:source]);
+      return BeanWriteWrapper(wrapper, path, NULL);
+    }
+  return NO;
+#else
+
 	//	if file has been saved (changed) since opening, make a backup of this 'version' of the document
 	BOOL success = NO;
 	//	using 10.1-3 style for NSDateFormatter
@@ -5438,6 +5782,7 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 	}
 	//	unsuccessful backup is handled elsewhere
 	return success;
+#endif
 }
 
 // ******************* Autosave Methods ********************
@@ -5480,7 +5825,7 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 	if (isTransientDocument)
 		return;
 	//	if autosave is on (how we got here) and doc is edited (whether saved or not), do autosave
-	if (![self fileName]==nil && [self needsAutosave]) {
+	if ([self fileName] != nil && [self needsAutosave]) {
 		//	add '(Autosave)' to filename before extension and save to the same folder as the original file 
 		//FIXME: what is there is no extension?
 		NSString *theExtension = [[self fileName] pathExtension];
@@ -5489,11 +5834,12 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 		NSString *theAutosavePath = [NSString stringWithFormat:@"%@%@%@%@", thePathMinusExtension, autosaveFilenameSuffix, @".", theExtension];
 		NSURL *theURL = [NSURL fileURLWithPath:theAutosavePath];
 		NSError *theError = nil;
-		[self writeToURL:theURL ofType:[self fileType] error:&theError];
-		[self setNeedsAutosave:NO];
+		BOOL saved = [self writeToURL:theURL ofType:[self fileType]
+      error:&theError];
+    if (saved) [self setNeedsAutosave:NO];
 		
 		//	error alert dialog
-		if (!theError==nil) {
+		if (!saved) {
 			//	turn autosave off so the problem does not repeat, then alert the user
 			[autosaveTimer invalidate];
 			[autosaveTimer release];
@@ -5576,192 +5922,27 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 //	check filename supplied by user in Save Panel and warn user if there is a problem or inconsistancy
 - (BOOL)panel:(id)sender isValidFilename:(NSString *)filename
 {
-	//	Bean would crash if a person opened a new doc, typed something, tried to close the window, was then prompted to save the doc, then saved it > CRASH! I did not realize the delegate would be retained, so we nil it out here 1 Sept 07 JH
-	[sender setDelegate:nil];
-	NSTextView *theTextView = [self firstTextView]; 
-	NSString *theExtension = [[filename pathExtension] uppercaseString];
-	NSFileManager *fm = [NSFileManager defaultManager];
-	NSString *docName = [NSString stringWithFormat:@"%@%@%@", NSLocalizedString(@"firstLevelOpenQuote", nil), [self displayName], NSLocalizedString(@"firstLevelCloseQuote", nil)]; 
-
-	//	alert user that the containing FOLDER is LOCKED
-	NSDictionary *theFolderAttrs = [fm fileAttributesAtPath:[filename stringByDeletingLastPathComponent] traverseLink:YES];
-	if ([[theFolderAttrs objectForKey:NSFileImmutable] boolValue] == YES) {
-		NSString *theFolderName = [[filename stringByDeletingLastPathComponent]lastPathComponent];
-		NSString *title = [NSString stringWithFormat:NSLocalizedString(@"The folder \\U201C%@\\U201D is locked.", @"alert title: The folder (folder name inserted at runtime) is locked. (alert called when a save cannot proceed)"), theFolderName];
-		NSString *theInformativeString = NSLocalizedString(@"Documents cannot be saved in a locked folder. Choose another location.", @"alert text: Documents cannot be saved in a locked folder. Choose another location.");
-		NSAlert *lockedFolderAlert = [NSAlert alertWithMessageText:title defaultButton:NSLocalizedString(@"OK", @"OK") alternateButton:nil otherButton:nil
-				informativeTextWithFormat:theInformativeString];
-		[lockedFolderAlert runModal];
-		return NO;
-	}
-	
-	//	alert user that the file is LOCKED
-	NSDictionary *theFileAttrs = [fm fileAttributesAtPath:filename traverseLink:YES];
-	if ([[theFileAttrs objectForKey:NSFileImmutable] boolValue] == YES)
-	{
-		NSString *title = [NSString stringWithFormat:NSLocalizedString(@"The file %@ is locked.", @"alert title: The file is locked. (alert called when a save cannot proceed)"), docName];
-		NSString *infoText = NSLocalizedString(@"Locked files cannot be overwritten. Save the document with a new name to keep your changes.", @"alert text: Locked files cannot be overwritten. Save the document with a new name to keep your changes.");
-		NSAlert *lockedFileAlert = [NSAlert alertWithMessageText:title defaultButton:NSLocalizedString(@"OK", @"OK") alternateButton:nil otherButton:nil
-									   informativeTextWithFormat:infoText];
-		[lockedFileAlert runModal];
-		return NO;
-	}	
-	
-	//	if there are graphics but a graphics-capable format was not chosen, offer 'recovery' choice
-	if ([theTextView importsGraphics] && [theTextView isRichText])
-	{
-		//	show alert if extension is RTF, DOC, or XML, or plain text, because they don't save images
-		if ([textStorage containsAttachments]
-					//	kosher for images
-					&& ![theExtension isEqualToString:@"RTFD"] 
-					&& ![theExtension isEqualToString:@"BEAN"]
-					&& ![theExtension isEqualToString:@"WEBARCHIVE"]
-					//	plain text is special case, handled later 
-					&& ![theExtension isEqualToString:@"TXT"]
-					//	these do not handle images, so we show alert (BUG FIX 17 May 2007 BH)
-					&& ([theExtension isEqualToString:@"RTF"] 
-					|| [theExtension isEqualToString:@"DOC"] 
-					|| [theExtension isEqualToString:@"XML"]) )
-		{
-			int choice;
-			NSString *docTitle = [self displayName];
-			NSString *title = [NSString stringWithFormat:NSLocalizedString(@"The document \\U201C%@\\U201D contains images, but the selected file format does not support saving images.", @"alert title: The document contains images, but the selected file format does not support saving images."), docTitle];
-			NSString *theInformativeString = NSLocalizedString(@"Choose \\U2018Save As...\\U2019 to select another format, or choose \\U2018Save Anyway\\U2019 to save without images and attachments.", @"alert text (shown upon attempt to save document with images to non-image capable format): Choose 'Save As...' to select another format, or choose 'Save Anyway' to save without images and attachments. (translator: the translation of Save Anyway needs to match the translation given to the key 'button: Save Anyway')");
-			choice = NSRunAlertPanel(title, 
-									theInformativeString,
-									NSLocalizedString(@"Save As...", @"button: Save As..."),
-									NSLocalizedString(@"Save Anyway", @"button: Save Anyway"),
-									NSLocalizedString(@"Cancel", @"button: Cancel"));
-			//	1: means save was cancelled so user can pick another file format
-			if (choice==NSAlertDefaultReturn)
-			{ 
-				return NO;
-			}
-			//	-1: means user wanted to continue with save operation and lose graphics
-			else if (choice==NSAlertAlternateReturn)
-			{ 
-				//	allow deletion of images even if isEditable is NO when saving to another format
-				if (![[self firstTextView] isEditable]) { [[self firstTextView] setEditable:YES]; }
-				int theLoc = [theTextView selectedRange].location;
-				[theTextView selectAll:nil];
-				[theTextView cut:nil];
-				[theTextView setImportsGraphics:NO];
-				[theTextView paste:nil];
-				if (theLoc < [textStorage length])
-				{ 
-					[theTextView setSelectedRange:NSMakeRange(theLoc,0)];
-					[theTextView scrollRangeToVisible:NSMakeRange(theLoc,0)];
-				}
-				//	restore isEditable
-				if ([self readOnlyDoc]) { [[self firstTextView] setEditable:NO]; }				
-			} 
-			//	0: means user wants to not save and to dismiss the save panel
-			else if (choice==NSAlertOtherReturn)
-			{
-				[sender cancel:nil]; 
-				return NO;
-			}
-		}
-	}
-		
-	//	if there are text attributes, but plain text format was chosen, offer user an option to choose another format so info is not lost
-
-	//	here we look for a) rich text and b) the absence of all of Beans formats, which means .TXT (you provide extension) format (BUG FIX 17 May 2007 BH)
-	if ( ([theTextView isRichText]==1 && [theExtension isEqualToString:@"TXT"]) 
-				|| ([theTextView isRichText]==1
-				&& ![theExtension isEqualToString:@"BEAN"] 
-				&& ![theExtension isEqualToString:@"RTFD"]
-				&& ![theExtension isEqualToString:@"WEBARCHIVE"]
-				&& ![theExtension isEqualToString:@"RTF"] 
-				&& ![theExtension isEqualToString:@"DOC"]
-				&& ![theExtension isEqualToString:@"XML"]) )
-	{
-		int choice;
-		//	altered alert dialog text to be less alarming (7 May 2007)
-		NSString *title = NSLocalizedString(@"Save as plain text?", @"alert title: Save as plain text?");
-		NSString *infoString = NSLocalizedString(@"Saving as plain text will cause text formatting, images and document properties to be discarded. Choose \\U2018Save As...\\U2019 to select another format, or choose \\U2018Save Anyway\\U2019 to save as plain text.", @"alert text: Saving as plain text will cause text formatting, images and document properties to be discarded. Choose 'Save As...' to select another format, or choose 'Save Anyway' to save as plain text. (translator: the translation of Save Anyway needs to match the translation given to the key 'button: Save Anyway')");
-		choice = NSRunAlertPanel(title, 
-								 infoString,
-								 NSLocalizedString(@"Save As...", @"button: Save As..."), 	// ellipses
-								 NSLocalizedString(@"Save Anyway", @"button: Save Anyway"), 
-								 NSLocalizedString(@"Cancel", @"button: Cancel"));
-		//	1 means save was cancelled so user can pick another file format
-		if (choice==NSAlertDefaultReturn)
-		{ 
-			return NO;
-		}
-		// -1 means allow deletion of images even if isEditable is NO when saving to another format
-		else if (choice==NSAlertAlternateReturn)
-		{ 
-			if (![[self firstTextView] isEditable])	{ [[self firstTextView] setEditable:YES]; }				
-			int theLoc = [theTextView selectedRange].location;
-			[theTextView selectAll:nil];
-			[theTextView cut:nil];
-			[theTextView setImportsGraphics:NO];
-			[theTextView setRichText:NO];
-			[theTextView pasteAsPlainText:nil];
-			[theTextView setAlignment:NSNaturalTextAlignment];
-			if (theLoc < [textStorage length])
-			{ 
-				[theTextView setSelectedRange:NSMakeRange(theLoc,0)];
-				[theTextView scrollRangeToVisible:NSMakeRange(theLoc,0)];
-			}
-			NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-			//	retrieve the default font and size from user prefs; add to dictionary
-			NSString *fontName = [defaults valueForKey:@"prefPlainTextFontName"];
-			float fontSize = [[defaults valueForKey:@"prefPlainTextFontSize"] floatValue];
-			//	create NSFont from name and size
-			NSFont *aFont = [NSFont fontWithName:fontName size:fontSize];
-			//	use system font on error (Lucida Grande, it's nice)
-			if (aFont == nil) aFont = [NSFont systemFontOfSize:[NSFont systemFontSize]];
-			//	apply font attribute to textview (for new documents)
-			NSRange theRangeValue = NSMakeRange(0, [textStorage length]);
-			[textStorage addAttribute:NSFontAttributeName value:aFont range:theRangeValue];
-			[textStorage addAttribute:NSForegroundColorAttributeName value:[NSColor blackColor] range:theRangeValue];
-			[textStorage removeAttribute:NSBackgroundColorAttributeName range:theRangeValue];
-			[textStorage removeAttribute:NSShadowAttributeName range:theRangeValue];
-			//	11 June 2007 BH gets rid of tables attributes, etc.
-			[textStorage removeAttribute:NSParagraphStyleAttributeName range:theRangeValue]; 
-			//	add 'plain text' font style to the typingAttributes
-			NSDictionary *theAttributes = [[self firstTextView] typingAttributes];
-			NSMutableDictionary *theTypingAttributes = [[theAttributes mutableCopy] autorelease];
-			if (aFont) { [theTypingAttributes setObject:aFont forKey:NSFontAttributeName]; }
-			[[self firstTextView] setTypingAttributes:theTypingAttributes];
-			//	restore isEditable
-			if ([self readOnlyDoc]) { [[self firstTextView] setEditable:NO]; }		
-		}
-		//	0 means user want to not save and to dismiss the save panel
-		else if (choice==NSAlertOtherReturn)
-		{
-			[sender cancel:nil];
-			return NO;
-		}
-	}
-	//	adjust textView to accomodate potential filetype
-	if ([theExtension isEqualToString:@"RTFD"]
-				|| [theExtension isEqualToString:@"BEAN"]
-				|| [theExtension isEqualToString:@"WEBARCHIVE"])
-	{
-		//	rich text, with graphics
-		[[self firstTextView] setRichText:YES];
-		[[self firstTextView]  setImportsGraphics:YES];
-	} 
-	else if ([theExtension isEqualToString:@"DOC"]
-				|| [theExtension isEqualToString:@"XML"]
-				|| [theExtension isEqualToString:@"RTF"])
-	{
-		//	rich text, no graphics
-		[[self firstTextView]  setRichText:YES];
-		[[self firstTextView]  setImportsGraphics:NO];
-	}
-	else if ([theExtension isEqualToString:@"TXT"]
-				|| [theExtension isEqualToString:@"HTML"])
-	{
-		//	plain text, no graphics
-		[[self firstTextView]  setRichText:NO];
-		[[self firstTextView]  setImportsGraphics:NO];
-	}
-	return YES;
+  NSString *extension = [[filename pathExtension] lowercaseString];
+  BOOL package = [extension isEqual:@"rtfd"] || [extension isEqual:@"bean"];
+  BOOL plain = !package && ![extension isEqual:@"rtf"];
+  BOOL graphics = [[self textStorage] containsAttachments];
+  if ((plain && [[self firstTextView] isRichText]) || (!package && graphics))
+    {
+      NSInteger result = NSRunAlertPanel(@"Save with formatting loss?",
+        @"This format may discard formatting, images and page settings. "
+         @"Choose RTFD or Bean to preserve them. The open document will "
+         @"keep its contents until you close it.",
+        @"Choose Another Format", @"Save Anyway", @"Cancel");
+      if (result == NSAlertOtherReturn)
+        {
+          [sender setDelegate:nil];
+          [sender cancel:nil];
+        }
+      if (result == NSAlertAlternateReturn) [sender setDelegate:nil];
+      return result == NSAlertAlternateReturn;
+    }
+  [sender setDelegate:nil];
+  return YES;
 }
 
 //	called by the 'Save' menu item and Autosave method
@@ -6591,7 +6772,11 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 -(IBAction) orderFrontStylesPanelAction:(id)sender
 {
 	//	show styles panel, until we can come up with something better
-	[[NSFontManager sharedFontManager] orderFrontStylesPanel:nil];
+	#ifdef GNUSTEP
+  [self showInspectorPanelAction:sender];
+#else
+  [[NSFontManager sharedFontManager] orderFrontStylesPanel:nil];
+#endif
 	[self setShouldForceInspectorUpdate:YES];
 }
 
@@ -7511,81 +7696,21 @@ todo: selection panel with checkboxes for different types of matching selections
 
 -(IBAction)insertDateTimeStamp:(id)sender
 {
-	NSDate *today = [NSDate date];
-#ifndef GNUSTEP
-	[NSDateFormatter setDefaultFormatterBehavior:NSDateFormatterBehavior10_4];
-	int selLoc = [[self firstTextView] selectedRange].location;
-	int selLen = [[self firstTextView] selectedRange].length;
-	//	if insert date - long format menu item choosen
-	if ([sender tag]==0)
-	{
-		NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
-		[dateFormatter setDateStyle:NSDateFormatterLongStyle];
-		[dateFormatter setTimeStyle:NSDateFormatterNoStyle];
-		NSString *formattedDateString = [NSString stringWithFormat:@"%@ ",[dateFormatter stringFromDate:today]];
-		BOOL success = [[self firstTextView] shouldChangeTextInRange:NSMakeRange (selLoc, selLen)
-				replacementString:formattedDateString];
-		if (success)
-		{
-			[[self firstTextView] replaceCharactersInRange:NSMakeRange (selLoc, selLen) withString:formattedDateString];
-			[[self undoManager] setActionName:NSLocalizedString(@"undo action: Insert Date", @"undo action: Insert Date")];
-		}
-		[dateFormatter release];
-	}
-	//	if insert date - short format menu item choosen
-	else if ([sender tag]==1)
-	{
-		NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
-		[dateFormatter setDateStyle:NSDateFormatterShortStyle];
-		[dateFormatter setTimeStyle:NSDateFormatterNoStyle];
-		NSString *formattedDateString = [NSString stringWithFormat:@"%@ ",[dateFormatter stringFromDate:today]];
-		BOOL success = [[self firstTextView] shouldChangeTextInRange:NSMakeRange (selLoc, selLen)
-				replacementString:formattedDateString];
-		if (success)
-		{
-			[[self firstTextView] replaceCharactersInRange:NSMakeRange (selLoc, selLen) withString:formattedDateString];
-			[[self undoManager] setActionName:NSLocalizedString(@"undo action: Insert Date", @"undo action: Insert Date")];
-		}
-		[dateFormatter release];
-	}
-	//	if insert time format menu item choosen
-	else if ([sender tag]==2)
-	{
-		NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
-		[dateFormatter setDateStyle:NSDateFormatterNoStyle];
-		[dateFormatter setTimeStyle:NSDateFormatterShortStyle];
-		NSString *formattedDateString = [NSString stringWithFormat:@"%@ ",[dateFormatter stringFromDate:today]];
-		BOOL success = [[self firstTextView] shouldChangeTextInRange:NSMakeRange (selLoc, selLen)
-				replacementString:formattedDateString];
-		if (success)
-		{
-			[[self firstTextView] replaceCharactersInRange:NSMakeRange (selLoc, selLen) withString:formattedDateString];
-			[[self undoManager] setActionName:NSLocalizedString(@"undo action:Insert Time", @"undo action: Insert Time")];
-		}
-		[dateFormatter release];
-	}
-	//	if insert date/time format menu item choosen
-	else if ([sender tag]==3)
-	{
-		NSDateFormatter *dateFormatter = [[NSDateFormatter alloc] init];
-		[dateFormatter setDateStyle:NSDateFormatterShortStyle];
-		[dateFormatter setTimeStyle:NSDateFormatterShortStyle];
-		NSString *formattedDateString = [NSString stringWithFormat:@"%@ ",[dateFormatter stringFromDate:today]];
-		BOOL success = [[self firstTextView] shouldChangeTextInRange:NSMakeRange (selLoc, selLen)
-				replacementString:formattedDateString];
-		if (success)
-		{
-			[[self firstTextView] replaceCharactersInRange:NSMakeRange (selLoc, selLen) withString:formattedDateString];
-			[[self undoManager] setActionName:NSLocalizedString(@"Insert Date/Time", @"undo action: Insert Date/Time")];
-		}
-		[dateFormatter release];
-	}
-	selLoc = nil;
-	selLen = nil;
-	//	update the 'alternate' text colors if needed (6 June 2007 BH)
-	if ([self shouldUseAltTextColors]) { [self updateAltTextColors]; }
-#endif
-
+  NSDateFormatter *formatter = AUTORELEASE([[NSDateFormatter alloc] init]);
+  NSInteger tag = [sender tag];
+  [formatter setDateStyle:tag == 2 ? NSDateFormatterNoStyle :
+    (tag == 0 ? NSDateFormatterLongStyle : NSDateFormatterShortStyle)];
+  [formatter setTimeStyle:tag >= 2 ? NSDateFormatterShortStyle :
+    NSDateFormatterNoStyle];
+  NSString *value = [[formatter stringFromDate:[NSDate date]]
+    stringByAppendingString:@" "];
+  NSTextView *view = [self firstTextView];
+  if ([view isEditable])
+    {
+      [view insertText:value];
+      [[self undoManager] setActionName:NSLocalizedString(@"Insert Date/Time",
+                                                        @"Undo action")];
+    }
 }
 
 -(IBAction)insertBreakAction:(id)sender
@@ -8317,18 +8442,17 @@ todo: selection panel with checkboxes for different types of matching selections
 
 - (IBAction)displayHelp:(id)sender
 {
-	if ([sender tag]==0)
-	{
-		[[NSHelpManager sharedHelpManager] openHelpAnchor:@"FORMATS" inBook:[[NSBundle mainBundle] objectForInfoDictionaryKey: @"CFBundleHelpBookName"]];
-	}
-	else
-	{
-		//nothing else yet
-	}
+#ifdef GNUSTEP
+  NSString *path = [[NSBundle mainBundle] pathForResource:@"fileformats-gnustep"
+    ofType:@"html" inDirectory:@"English.lproj/Bean Help/pages"];
+  if (path != nil)
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:path]];
+#else
+  [[NSHelpManager sharedHelpManager] openHelpAnchor:@"FORMATS"
+    inBook:[[NSBundle mainBundle] objectForInfoDictionaryKey:
+      @"CFBundleHelpBookName"]];
+#endif
 }
-
-
-
 
 //	this method checks for a newer version of Bean available for download on the web at www.bean-osx.com by comparing Bean's x.x.x style version number to the one stored in an xml file on the web.
 //	based on UpdateCheckTest code created by Karl Moskowski on 08/01/07, which I don't think works, see notes
@@ -8776,6 +8900,11 @@ todo: selection panel with checkboxes for different types of matching selections
 }
 
 - (void)setDocEdited:(BOOL)flag {
+#ifdef GNUSTEP
+  if (flag && recoveryTimer == nil)
+    recoveryTimer = RETAIN([NSTimer scheduledTimerWithTimeInterval:30
+      target:self selector:@selector(recoveryTick:) userInfo:nil repeats:YES]);
+#endif
 	[docWindow setDocumentEdited:flag];
 	/*
 	close window button does close window even when dirty dot is showing, e.g. 

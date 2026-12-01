@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import "Controller.h"
 #import "ServicesObject.h"
+#import "MyDocument.h"
 
 @implementation Controller
 
@@ -12,6 +13,9 @@
 {
 	
 	[NSApp setServicesProvider: [ServicesObject sharedInstance]];
+#ifdef GNUSTEP
+  [MyDocument recoverInterruptedDocuments];
+#endif
 }
 
 @end
