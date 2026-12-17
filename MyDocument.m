@@ -111,6 +111,7 @@ const OSType kMyAppCreatorCode = 'bEAN';
 #ifdef GNUSTEP
 #import "BeanSafety.h"
 #import "BeanWordImport.h"
+#import "BeanWordExport.h"
 #import "BeanTableLayout.h"
 #include <fcntl.h>
 #include <sys/file.h>
@@ -137,7 +138,7 @@ const OSType kMyAppCreatorCode = 'bEAN';
 + (NSArray *)writableTypes
 {
   return [NSArray arrayWithObjects:RTFDDoc, BeanDoc, RTFDoc, TXTDoc,
-    TXTwExtDoc, HTMLDoc, nil];
+    TXTwExtDoc, HTMLDoc, DOCXDoc, nil];
 }
 
 - (BOOL)writeSafelyToURL:(NSURL *)url ofType:(NSString *)type
@@ -177,7 +178,7 @@ const OSType kMyAppCreatorCode = 'bEAN';
       if (error != NULL)
         *error = [NSError errorWithDomain:NSCocoaErrorDomain code:512
           userInfo:[NSDictionary dictionaryWithObject:
-            @"Choose RTFD, Bean, RTF or plain text and a local destination."
+            @"Choose DOCX, RTFD, Bean, RTF or plain text and a local destination."
             forKey:NSLocalizedDescriptionKey]];
       return NO;
     }
@@ -853,6 +854,12 @@ const OSType kMyAppCreatorCode = 'bEAN';
 - (NSFileWrapper *)fileWrapperOfType:(NSString *)typeName error:(NSError **)outError
 {
 #ifdef GNUSTEP
+  if ([typeName isEqual:DOCXDoc])
+    {
+      NSData *data = BeanExportDOCX(textStorage, [self fileDictionary], outError);
+      return data ? AUTORELEASE([[NSFileWrapper alloc]
+        initRegularFileWithContents:data]) : nil;
+    }
   if (![typeName isEqual:RTFDDoc] && ![typeName isEqual:BeanDoc]
       && BeanHasTables(textStorage))
     {
@@ -860,7 +867,7 @@ const OSType kMyAppCreatorCode = 'bEAN';
         *outError = [NSError errorWithDomain:NSCocoaErrorDomain
           code:NSFileWriteUnknownError userInfo:
           [NSDictionary dictionaryWithObject:
-            @"Save this document as RTFD or Bean to keep its editable tables."
+            @"Save as DOCX, RTFD or Bean to keep this document’s editable tables."
             forKey:NSLocalizedDescriptionKey]];
       return nil;
     }
@@ -6061,9 +6068,11 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 {
   NSString *extension = [[filename pathExtension] lowercaseString];
   BOOL package = [extension isEqual:@"rtfd"] || [extension isEqual:@"bean"];
-  BOOL plain = !package && ![extension isEqual:@"rtf"];
+  BOOL word = [extension isEqual:@"docx"];
+  BOOL plain = !package && !word && ![extension isEqual:@"rtf"];
   BOOL graphics = [[self textStorage] containsAttachments];
-  if ((plain && [[self firstTextView] isRichText]) || (!package && graphics))
+  if ((plain && [[self firstTextView] isRichText])
+      || (!package && !word && graphics))
     {
       NSInteger result = NSRunAlertPanel(@"Save with formatting loss?",
         @"This format may discard formatting, images and page settings. "

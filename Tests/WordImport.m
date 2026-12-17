@@ -425,7 +425,8 @@ int main(int argc, char **argv)
       Check([data writeToFile:path atomically:YES], @"write source fixture");
       NSString *type = [ext isEqual:@"docx"] ? @"Word Document (.docx)" : @"Word 97 (.doc)";
       Check([[MyDocument readableTypes] containsObject:type], @"readable type");
-      Check(![[MyDocument writableTypes] containsObject:type], @"Word is import-only");
+      Check([[MyDocument writableTypes] containsObject:type]
+        == [ext isEqual:@"docx"], @"DOCX is writable; legacy DOC is import-only");
       NSString *detected = [[NSDocumentController sharedDocumentController] typeFromFileExtension:[ext uppercaseString]];
       Check([detected isEqual:type], @"uppercase file association");
       Check([[[JHDocumentController sharedInstance] typeFromFileExtension:[ext capitalizedString]] isEqual:type], @"mixed-case association");

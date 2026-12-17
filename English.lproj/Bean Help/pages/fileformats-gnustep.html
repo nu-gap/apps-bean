@@ -16,6 +16,8 @@ th, td { padding: .6em; border-bottom: 1px solid #ccc; text-align: left; }
 <tr><th>Format</th><th>What it preserves</th></tr>
 <tr><td>RTFD / Bean</td><td>Rich text, inline images and page settings.
 Use these formats for documents containing pictures.</td></tr>
+<tr><td>DOCX</td><td>Formatted text, inline images, editable tables,
+page settings, links, and tab leaders. No LibreOffice required.</td></tr>
 <tr><td>RTF</td><td>Formatted text and page settings. Use RTFD for images.
 Complex features from other word processors may not survive conversion.</td></tr>
 <tr><td>TXT / custom extension</td><td>Plain text in the selected encoding.
@@ -27,22 +29,24 @@ in Bean. Save the editable source separately.</td></tr>
 <h2>Importing Microsoft Word documents</h2>
 <p>Choose File &gt; Open to import <strong>.doc</strong> (Word 97–2003)
 or <strong>.docx</strong> documents. No LibreOffice installation is needed.
-The imported document opens as an untitled, editable copy. Save it as RTFD
-or Bean to preserve inline images and editable DOCX tables. Saving the copy does not overwrite the
-original Word file; Word formats are not offered as save formats.</p>
+The imported document opens as an untitled, editable copy. Save it as DOCX,
+RTFD or Bean to preserve inline images and editable DOCX tables. Choose
+File &gt; Save As and select Word Document (.docx) to export to Word.
+Subsequent saves update that DOCX file. Legacy .doc export is not supported.</p>
 <p>Import includes body text, Unicode, common font and paragraph formatting,
 links, basic lists, inline PNG/JPEG images, and page size and margins.
 DOCX can also use image formats supported by the system. RTF files with a
 .doc extension are recognized. Imports open in page layout view with explicit
 page breaks. DOCX tables retain editable cell text, column widths, horizontal
 merges, basic borders, and shading. Rows move to the next page when needed.
-Save these tables as RTFD or Bean; their layout is stored in a Bean-specific
-file inside the package. Other applications may show only the cell text.
+DOCX exports contain native editable Word tables. In RTFD or Bean, table
+layout is stored in a Bean-specific file inside the package; other
+applications may show only the cell text.
 Legacy DOC table contents become text separated by tabs. List markers become
 editable text rather than automatically numbered lists. DOCX heading labels
 include inherited multilevel numbering. Tables of contents preserve their
 saved entries, aligned page numbers, dot leaders, indentation, and spacing.
-Save as RTFD or Bean to retain that formatting. TOC page references remain
+Save as DOCX, RTFD or Bean to retain that formatting. TOC page references remain
 Word's saved values; Bean does not recalculate them after repagination or
 editing.</p>
 <p>Bean does not reproduce Word's full page layout. Headers, footers,
@@ -54,6 +58,10 @@ rather than silently discard them. Keep the original for full-fidelity use
 in Word. Password-protected files must first be saved as unencrypted copies.
 There is no fixed 64 MB import limit; large documents require sufficient
 available memory.</p>
+<p>DOCX export preserves the content currently available in Bean. It cannot
+restore unsupported features discarded during import. Numbered labels and
+the table of contents remain static editable text, not automatic Word fields.
+Word may paginate differently depending on fonts and layout settings.</p>
 <p>WordML, WebArchive and ODT remain unsupported in this GNUstep build.</p>
 <h2>Automatic recovery</h2>
 <p>Bean writes a private recovery copy every 30 seconds while a document

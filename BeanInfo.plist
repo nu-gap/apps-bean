@@ -157,7 +157,7 @@
             <key>CFBundleTypeExtensions</key><array><string>docx</string><string>DOCX</string></array>
             <key>CFBundleTypeName</key><string>Word Document (.docx)</string>
             <key>CFBundleTypeMIMETypes</key><array><string>application/vnd.openxmlformats-officedocument.wordprocessingml.document</string></array>
-            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
             <key>CFBundleTypeIconFile</key><string>icn-doc-new.icns</string>
             <key>NSDocumentClass</key><string>MyDocument</string>
         </dict>

@@ -203,3 +203,18 @@ verify right-aligned page numbers, hierarchical indents, double spacing,
 and retention after a native save/reopen. PDF checks verify visible section
 labels and dot leaders. The imported TOC retains Word's saved field results;
 Bean does not regenerate its page references after repagination or editing.
+
+## DOCX export (GNUstep)
+
+Run `Tests/run-word-export.sh [optional-document.docx]` to test direct DOCX
+export and GUI Save As, subsequent Save, and reopening. Tests check text,
+formatting, images and their dimensions, editable tables, page settings,
+Unicode run boundaries, and safe failure without overwriting a destination.
+External converters are unavailable during the test. The optional document
+is read only; exports are written into a temporary directory.
+
+The Python checker validates ZIP integrity, XML, content types, relationships,
+table grids, drawing references, metadata, and TOC formatting. If python-docx
+is installed in the test Python environment, it also independently opens
+every exported package. This is an optional test dependency, not an
+application dependency. Microsoft Word and macOS were not tested.
