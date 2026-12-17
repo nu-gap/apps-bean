@@ -177,6 +177,16 @@ static void CheckExistingDocument(NSString *path)
   Check([document hasMultiplePages], @"Word opens in paginated mode");
   JHLayoutManager *layout = [document layoutManager];
   [layout glyphRangeForTextContainer:[[layout textContainers] lastObject]];
+  NSEnumerator *pageContainers = [[layout textContainers] objectEnumerator];
+  NSTextContainer *pageContainer;
+  while ((pageContainer = [pageContainers nextObject]))
+    {
+      NSColor *paper = [[[pageContainer textView] backgroundColor]
+        colorUsingColorSpaceName:NSCalibratedRGBColorSpace];
+      Check([paper redComponent] > .99 && [paper greenComponent] > .99
+        && [paper blueComponent] > .99,
+        @"every page has a white editing background under the active theme");
+    }
   NSView *pages = [[document valueForKey:@"theScrollView"] documentView];
   NSRange pageRange;
   Check([pages knowsPageRange:&pageRange], @"Word exposes printable pages");

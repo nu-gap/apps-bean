@@ -2471,6 +2471,13 @@ NSInteger encSort(id array1, id array2, void *context)
 		//	add a 'page'
 		[pageView addSubview:textView];
 		[[self layoutManager] addTextContainer:textContainer];
+        /* Text-view backgrounds are not shared across GNUstep containers.
+           Keep document paper independent of the application's theme. */
+        NSColor *paper = [self shouldUseAltTextColors]
+          ? [self textViewBackgroundColor] : nil;
+        [textView setBackgroundColor:paper ? paper : [NSColor whiteColor]];
+        if (![self shouldUseAltTextColors])
+          [textView setInsertionPointColor:[NSColor blackColor]];
 		[pageView setNeedsDisplay:YES];
 		//	recalculate and refresh image of pages on screen
 		[pageView setNumberOfPages:[[layoutManager textContainers] count]];
@@ -3217,7 +3224,7 @@ NSInteger encSort(id array1, id array2, void *context)
 		altTextColor = [[NSDictionary alloc] initWithObjectsAndKeys:[self textViewTextColor], NSForegroundColorAttributeName, nil];
 	}
 	[layoutManager addTemporaryAttributes:altTextColor forCharacterRange:NSMakeRange(0, [[[self firstTextView] textStorage] length])];
-	[[self firstTextView] setBackgroundColor:textViewBackgroundColor];
+	[self setBackgroundColor:textViewBackgroundColor];
 }
 
 // GNUstep themes can report a white NSTextView foreground color, which makes
@@ -3999,6 +4006,9 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 		[textView release];
         [textContainer release];
     }
+	// Keep the replacement text views on the same paper color.
+    [self setBackgroundColor:[self shouldUseAltTextColors]
+      ? [self textViewBackgroundColor] : [NSColor whiteColor]];
 	//	maintain ruler state
 	([self areRulersVisible]) ? [theScrollView setRulersVisible:YES] : [theScrollView setRulersVisible:NO];
 	//	make sure zoomSlider control reflects zoom scale of layout view
@@ -4048,7 +4058,7 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 		[[textView layoutManager] addTemporaryAttributes:altTextColor 
 					forCharacterRange:NSMakeRange(0, [[textView textStorage] length])]; 
 		//	set background to alternateBackgroundColor
-		[textView setBackgroundColor:[self textViewBackgroundColor]];
+		[self setBackgroundColor:[self textViewBackgroundColor]];
 		//	this is necessary if user chooses gray-scale chooser from color panel ("no redComponent defined," etc errors)	
 		NSColor *tvBackgroundColor = [[self textViewBackgroundColor] colorUsingColorSpaceName:NSDeviceRGBColorSpace];
 		//	this part of the method (determining the color of the insertion point) is from TextForge.
@@ -4084,7 +4094,7 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 		//	restore original, traditional NSTextView colors; remove temp color attr
 		[[textView layoutManager] removeTemporaryAttribute:NSForegroundColorAttributeName 
 											forCharacterRange:NSMakeRange(0, [[textView textStorage] length])];
-		[textView setBackgroundColor:[NSColor whiteColor]];
+		[self setBackgroundColor:[NSColor whiteColor]];
 		[textView setInsertionPointColor:[NSColor blackColor]];
 		[self applyDefaultTextColorIfNeeded];
 		if (hasMultiplePages)
@@ -8864,16 +8874,14 @@ todo: selection panel with checkboxes for different types of matching selections
 	return originalFileName;
 }
 
-- (void)setBackgroundColor:(NSColor *)color {
-	[color retain];
-	[backgroundColor release];
-	backgroundColor = color;
-	// background color of all text views
-	NSArray *textContainers = [[self layoutManager] textContainers];
-	NSEnumerator *e = [textContainers objectEnumerator];
-	NSTextView *tv;
-	while (tv = [e nextObject])
-		[tv setBackgroundColor:backgroundColor];
+- (void)setBackgroundColor:(NSColor *)color
+{
+  ASSIGN(backgroundColor, color ? color : [NSColor whiteColor]);
+  NSEnumerator *containers = [[[self layoutManager] textContainers]
+    objectEnumerator];
+  NSTextContainer *container;
+  while ((container = [containers nextObject]))
+    [[container textView] setBackgroundColor:backgroundColor];
 }
 
 - (void)setTextViewTextColor:(NSColor*)aColor {
