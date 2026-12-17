@@ -711,7 +711,10 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
 {
   NSMutableData *data = [NSMutableData data];
   struct archive *zip = archive_write_new();
+  /* DOCX is a file package, not a block device. Do not append libarchive's
+     default block padding after the ZIP end-of-central-directory record. */
   BOOL ok = archive_write_set_format_zip(zip) == ARCHIVE_OK
+    && archive_write_set_bytes_in_last_block(zip, 1) == ARCHIVE_OK
     && archive_write_open(zip, data, NULL, ZipWrite, NULL) == ARCHIVE_OK;
   NSEnumerator *enumerator = [[[parts allKeys]
     sortedArrayUsingSelector:@selector(compare:)] objectEnumerator];

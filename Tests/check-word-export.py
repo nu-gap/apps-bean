@@ -2,6 +2,7 @@
 """Validate exported OOXML independently of Bean's importer."""
 import posixpath
 import sys
+import struct
 from pathlib import Path
 from zipfile import ZipFile
 import xml.etree.ElementTree as ET
@@ -17,6 +18,14 @@ NS = {'w': W, 'r': R,
 
 
 def validate(path):
+    data = path.read_bytes()
+    # Generic ZIP readers tolerate trailing junk; Office packages must end at
+    # the EOCD record (including its declared comment), without block padding.
+    end = data.rfind(b'PK\x05\x06')
+    assert end >= 0 and end + 22 <= len(data), 'ZIP end record exists'
+    comment_size = struct.unpack_from('<H', data, end + 20)[0]
+    assert end + 22 + comment_size == len(data), (
+        'No bytes after the ZIP end record', path)
     with ZipFile(path) as archive:
         assert archive.testzip() is None, 'ZIP CRC validation'
         names = archive.namelist()

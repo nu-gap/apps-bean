@@ -218,3 +218,11 @@ table grids, drawing references, metadata, and TOC formatting. If python-docx
 is installed in the test Python environment, it also independently opens
 every exported package. This is an optional test dependency, not an
 application dependency. Microsoft Word and macOS were not tested.
+
+DOCX packaging checks also require the ZIP end record and its declared
+comment to reach the end of the file. The custom libarchive output callback
+previously added block padding (8,211 zero bytes in the reported Test.docx),
+which generic ZIP readers accepted. The exporter now disables that padding.
+The new check rejects the reported package and accepts a copy with only the
+padding removed. Fresh fixture exports also passed Microsoft's Open XML SDK
+3.5.1 validator; SDK validation does not replace opening in Microsoft Word.
