@@ -5,6 +5,8 @@
 #endif
 
 extern NSString * const BeanTableCellsAttribute;
+extern NSString * const BeanTabLeaderOption;
+void BeanDrawTabLeaders(NSLayoutManager *manager, NSRange glyphs, NSPoint origin);
 BOOL BeanHasTables(NSAttributedString *text);
 void BeanWriteTables(NSAttributedString *text, NSFileWrapper *wrapper);
 NSAttributedString *BeanReadTables(NSAttributedString *text,

@@ -200,7 +200,9 @@ static void CheckExistingDocument(NSString *path)
   [op setShowsPrintPanel:NO];
   [op setShowsProgressPanel:NO];
   Check([op runOperation], @"Word document renders to PDF");
-  NSString *pdfPath = [[path lastPathComponent] isEqual:@"layout.docx"]
+  NSString *pdfPath = [[path lastPathComponent] isEqual:@"headings.docx"]
+    ? @"/tmp/bean-word-headings.pdf"
+    : [[path lastPathComponent] isEqual:@"layout.docx"]
     ? @"/tmp/bean-word-layout.pdf" : ([expected length] > 20000
       ? @"/tmp/bean-word-home.pdf" : @"/tmp/bean-word-rich.pdf");
   [pdf writeToFile:pdfPath atomically:YES];
@@ -298,6 +300,91 @@ static void CheckTableLayout(void)
   NSLog(@"PASS: pagination, table geometry, cell editing, and table persistence");
 }
 
+static void CheckTOCPositions(NSAttributedString *text)
+{
+  NSTextStorage *storage = AUTORELEASE([[NSTextStorage alloc]
+    initWithAttributedString:text]);
+  JHLayoutManager *layout = AUTORELEASE([[JHLayoutManager alloc] init]);
+  [storage addLayoutManager:layout];
+  NSTextContainer *container = AUTORELEASE([[NSTextContainer alloc]
+    initWithContainerSize:NSMakeSize(468, 10000)]);
+  [container setLineFragmentPadding:0];
+  [layout addTextContainer:container];
+  [layout glyphRangeForTextContainer:container];
+  NSArray *entries = [NSArray arrayWithObjects:@"First entry\t1",
+    @"Second entry\t123", @"Nested entry\t12", nil];
+  NSEnumerator *enumerator = [entries objectEnumerator];
+  NSString *entry;
+  CGFloat lastY = -1;
+  while ((entry = [enumerator nextObject]))
+    {
+      NSRange range = [[storage string] rangeOfString:entry];
+      NSUInteger end = NSMaxRange(range) - 1;
+      NSUInteger first = [layout glyphRangeForCharacterRange:
+        NSMakeRange(range.location, 1) actualCharacterRange:NULL].location;
+      NSUInteger last = [layout glyphRangeForCharacterRange:NSMakeRange(end, 1)
+        actualCharacterRange:NULL].location;
+      NSRange line;
+      NSRect rect = [layout lineFragmentRectForGlyphAtIndex:first
+        effectiveRange:&line];
+      Check(NSLocationInRange(last, line), @"TOC page stays on the title line");
+      NSPoint point = [layout locationForGlyphAtIndex:last];
+      NSFont *font = [storage attribute:NSFontAttributeName atIndex:end
+        effectiveRange:NULL];
+      CGFloat edge = rect.origin.x + point.x + [font widthOfString:
+        [[storage string] substringWithRange:NSMakeRange(end, 1)]];
+      Check(fabs(edge - 468) < .5, @"TOC page numbers share the right margin");
+      if (lastY >= 0)
+        Check(fabs(rect.origin.y - lastY
+          - 2 * [font defaultLineHeightForFont]) < .1,
+          @"TOC preserves inherited double line spacing");
+      lastY = rect.origin.y;
+      NSParagraphStyle *p = [text attribute:NSParagraphStyleAttributeName
+        atIndex:range.location effectiveRange:NULL];
+      NSTextTab *lastTab = [[p tabStops] lastObject];
+      Check([[[lastTab options] objectForKey:BeanTabLeaderOption] isEqual:@"dot"],
+        @"TOC dot leader is retained");
+      Check(fabs([p firstLineHeadIndent]
+        - ([entry hasPrefix:@"Nested"] ? 24 : 12)) < .1,
+        @"TOC level inherits the first-line indent relative to its left indent");
+    }
+}
+
+static void CheckNumberedHeadings(void)
+{
+  NSAttributedString *text = BeanImportWord(Fixture(@"headings.docx"), YES,
+    NULL, NULL);
+  Check(text != nil, @"numbered headings fixture imports");
+  NSArray *expected = [NSArray arrayWithObjects:@"Chapter 1: First section\n",
+    @"1.1 Nested section\n", @"1.1.1 Detail\n", @"1.1.2 Second detail\n",
+    @"1.2 Another subsection\n", @"1.2.1 Reset detail\n",
+    @"Chapter 2: Second section\n", @"2.1 Nested again\n",
+    @"\nUnnumbered heading\n", @"Chapter 4: Restarted section\n",
+    @"IV) Roman item\n", @"AA. Alphabetic item\n", nil];
+  NSEnumerator *enumerator = [expected objectEnumerator];
+  NSString *value;
+  while ((value = [enumerator nextObject]))
+    Check([[text string] rangeOfString:value].location != NSNotFound,
+      [NSString stringWithFormat:@"inherited numbering and restarts: %@", value]);
+  NSRange cleared = [[text string] rangeOfString:@"Cleared tab"];
+  NSParagraphStyle *p = [text attribute:NSParagraphStyleAttributeName
+    atIndex:cleared.location effectiveRange:NULL];
+  Check([[p tabStops] count] == 1
+    && [[[p tabStops] objectAtIndex:0] tabStopType] == NSLeftTabStopType
+    && fabs([[[p tabStops] objectAtIndex:0] location] - 36) < .1,
+    @"direct tab clearing overrides inherited TOC tabs");
+  CheckTOCPositions(text);
+  NSFileWrapper *wrapper = [text RTFDFileWrapperFromRange:
+    NSMakeRange(0, [text length]) documentAttributes:nil];
+  BeanWriteTables(text, wrapper);
+  NSAttributedString *saved = AUTORELEASE([[NSAttributedString alloc]
+    initWithRTFDFileWrapper:wrapper documentAttributes:NULL]);
+  saved = BeanReadTables(saved, wrapper);
+  Check([[saved string] isEqual:[text string]], @"number labels survive saving");
+  CheckTOCPositions(saved);
+  NSLog(@"PASS: heading numbering, TOC alignment, spacing, and native reopening");
+}
+
 int main(int argc, char **argv)
 {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
@@ -320,6 +407,7 @@ int main(int argc, char **argv)
       return 0;
     }
   CheckTableLayout();
+  CheckNumberedHeadings();
   /* Import must work without any external converter on PATH. */
   setenv("PATH", "/nonexistent", 1);
   NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
@@ -422,6 +510,9 @@ int main(int argc, char **argv)
   CheckExistingDocument([[[NSFileManager defaultManager]
     currentDirectoryPath] stringByAppendingPathComponent:
       @"Tests/Fixtures/Word/layout.docx"]);
+  CheckExistingDocument([[[NSFileManager defaultManager]
+    currentDirectoryPath] stringByAppendingPathComponent:
+      @"Tests/Fixtures/Word/headings.docx"]);
   if (argc > 2)
     CheckExistingDocument([NSString stringWithUTF8String:argv[2]]);
   [[NSFileManager defaultManager] removeItemAtPath:directory error:NULL];

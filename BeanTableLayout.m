@@ -1,6 +1,7 @@
 /* Bean table layout. GPL version 2 or later. */
 #import "BeanTableLayout.h"
 
+NSString * const BeanTabLeaderOption = @"BeanTabLeader";
 NSString * const BeanTableCellsAttribute = @"BeanTableCells";
 static NSString * const TableFile = @"BeanTables.plist";
 
@@ -19,7 +20,20 @@ BOOL BeanHasTables(NSAttributedString *text)
 
 void BeanWriteTables(NSAttributedString *text, NSFileWrapper *wrapper)
 {
-  if (!BeanHasTables(text)) return;
+  BOOL hasLayout = BeanHasTables(text);
+  NSUInteger scan = 0;
+  while (!hasLayout && scan < [text length])
+    {
+      NSRange range;
+      NSParagraphStyle *p = [text attribute:NSParagraphStyleAttributeName
+        atIndex:scan effectiveRange:&range];
+      NSEnumerator *tabs = [[p tabStops] objectEnumerator];
+      NSTextTab *tab;
+      while ((tab = [tabs nextObject]))
+        if ([[tab options] objectForKey:BeanTabLeaderOption]) hasLayout = YES;
+      scan = NSMaxRange(range);
+    }
+  if (!hasLayout) return;
   NSMutableArray *runs = [NSMutableArray array];
   NSUInteger i = 0;
   while (i < [text length])
@@ -36,9 +50,24 @@ void BeanWriteTables(NSAttributedString *text, NSFileWrapper *wrapper)
             [NSNumber numberWithDouble:[p headIndent]], @"head",
             [NSNumber numberWithDouble:[p firstLineHeadIndent]], @"first",
             [NSNumber numberWithDouble:[p tailIndent]], @"tail", nil];
+          NSMutableArray *tabs = [NSMutableArray array];
+          NSEnumerator *te = [[p tabStops] objectEnumerator];
+          NSTextTab *tab;
+          while ((tab = [te nextObject]))
+            {
+              NSMutableDictionary *record = [NSMutableDictionary
+                dictionaryWithObjectsAndKeys:
+                [NSNumber numberWithDouble:[tab location]], @"location",
+                [NSNumber numberWithInteger:[tab tabStopType]], @"type", nil];
+              id leader = [[tab options] objectForKey:BeanTabLeaderOption];
+              if (leader) [record setObject:leader forKey:@"leader"];
+              [tabs addObject:record];
+            }
           [runs addObject:[NSDictionary dictionaryWithObjectsAndKeys:
             NSStringFromRange(range), @"range", cells, @"cells",
-            indents, @"indents", nil]];
+            indents, @"indents", tabs, @"tabs",
+            [NSNumber numberWithDouble:[p lineHeightMultiple]], @"multiple",
+            nil]];
         }
       i = NSMaxRange(range);
     }
@@ -136,6 +165,54 @@ NSAttributedString *BeanReadTables(NSAttributedString *text,
           [p setFirstLineHeadIndent:
             [[indents objectForKey:@"first"] doubleValue]];
           [p setTailIndent:[[indents objectForKey:@"tail"] doubleValue]];
+          id multiple = [run objectForKey:@"multiple"];
+          if (multiple)
+            {
+              if (![multiple isKindOfClass:[NSNumber class]]
+                  || !isfinite([multiple doubleValue])
+                  || [multiple doubleValue] < 0) return text;
+              [p setLineHeightMultiple:[multiple doubleValue]];
+            }
+          id savedTabs = [run objectForKey:@"tabs"];
+          if (savedTabs)
+            {
+              if (![savedTabs isKindOfClass:[NSArray class]]) return text;
+              NSMutableArray *tabs = [NSMutableArray array];
+              NSEnumerator *te = [savedTabs objectEnumerator];
+              NSDictionary *record;
+              while ((record = [te nextObject]))
+                {
+                  if (![record isKindOfClass:[NSDictionary class]]) return text;
+                  id location = [record objectForKey:@"location"];
+                  id type = [record objectForKey:@"type"];
+                  id leader = [record objectForKey:@"leader"];
+                  if (![location isKindOfClass:[NSNumber class]]
+                      || ![type isKindOfClass:[NSNumber class]]
+                      || !isfinite([location doubleValue])
+                      || [type intValue] < NSLeftTabStopType
+                      || [type intValue] > NSDecimalTabStopType
+                      || (leader && ![leader isKindOfClass:[NSString class]]))
+                    return text;
+                  NSTextTab *tab;
+                  if (leader && [type intValue] != NSDecimalTabStopType)
+                    {
+                      NSTextAlignment alignment = [type intValue]
+                        == NSRightTabStopType ? NSRightTextAlignment
+                        : [type intValue] == NSCenterTabStopType
+                        ? NSCenterTextAlignment : NSLeftTextAlignment;
+                      tab = AUTORELEASE([[NSTextTab alloc]
+                        initWithTextAlignment:alignment
+                        location:[location doubleValue] options:[NSDictionary
+                        dictionaryWithObject:leader
+                        forKey:BeanTabLeaderOption]]);
+                    }
+                  else
+                    tab = AUTORELEASE([[NSTextTab alloc] initWithType:
+                      [type intValue] location:[location doubleValue]]);
+                  [tabs addObject:tab];
+                }
+              [p setTabStops:tabs];
+            }
           [result addAttribute:NSParagraphStyleAttributeName value:p
             range:range];
         }
@@ -236,16 +313,123 @@ void BeanDrawTables(NSLayoutManager *manager, NSRange glyphs, NSPoint origin)
     }
 }
 
+void BeanDrawTabLeaders(NSLayoutManager *manager, NSRange glyphs,
+                        NSPoint origin)
+{
+  NSTextStorage *text = [manager textStorage];
+  NSString *string = [text string];
+  NSUInteger g;
+  for (g = glyphs.location; g < NSMaxRange(glyphs); g++)
+    {
+      NSUInteger c = [manager characterIndexForGlyphAtIndex:g];
+      if ([string characterAtIndex:c] != '\t' || c + 1 >= [string length])
+        continue;
+      NSDictionary *attrs = [text attributesAtIndex:c effectiveRange:NULL];
+      NSParagraphStyle *style =
+        [attrs objectForKey:NSParagraphStyleAttributeName];
+      NSTextTab *tab = [[style tabStops] lastObject];
+      if (![[[tab options] objectForKey:BeanTabLeaderOption] isEqual:@"dot"])
+        continue;
+      NSUInteger next = [manager glyphRangeForCharacterRange:
+        NSMakeRange(c + 1, 1) actualCharacterRange:NULL].location;
+      NSRange line;
+      NSRect rect = [manager lineFragmentRectForGlyphAtIndex:g
+        effectiveRange:&line];
+      if (!NSLocationInRange(next, line)) continue;
+      NSPoint left = [manager locationForGlyphAtIndex:g];
+      NSPoint right = [manager locationForGlyphAtIndex:next];
+      NSFont *font = [attrs objectForKey:NSFontAttributeName];
+      CGFloat step = [font widthOfString:@"."];
+      if (step <= 0 || right.x - left.x < 3 * step) continue;
+      NSUInteger count = floor((right.x - left.x - 2 * step) / step);
+      NSMutableString *dots = [NSMutableString string];
+      NSUInteger i;
+      for (i = 0; i < count; i++) [dots appendString:@"."];
+      NSColor *color = [attrs objectForKey:NSForegroundColorAttributeName];
+      NSDictionary *drawing = [NSDictionary dictionaryWithObjectsAndKeys:
+        font, NSFontAttributeName, color ? color : [NSColor blackColor],
+        NSForegroundColorAttributeName, nil];
+      [dots drawAtPoint:NSMakePoint(origin.x + rect.origin.x + left.x + step,
+        origin.y + rect.origin.y + right.y - [font ascender])
+        withAttributes:drawing];
+    }
+}
+
 #ifdef GNUSTEP
 @interface GSHorizontalTypesetter (BeanLayoutHooks)
 
 - (void)_clearCache;
+- (void)_moveCacheToGlyph:(unsigned int)glyph;
 - (void)_cacheGlyphsUpToLength:(unsigned int)length;
 - (int)layoutLineNewParagraph:(BOOL)newParagraph;
 
 @end
 
 @implementation BeanTypesetter
+
+/* GNUstep's stock typesetter uses every tab as a left tab. For the trailing
+   aligned field, give it the field's start rather than its right edge.
+   The stored paragraph style stays unchanged for editing and saving. */
+- (void)_moveCacheToGlyph:(unsigned int)glyph
+{
+  [super _moveCacheToGlyph:glyph];
+  BOOL valid;
+  [currentLayoutManager glyphAtIndex:glyph isValidIndex:&valid];
+  if (!valid) return;
+  NSUInteger c = [currentLayoutManager characterIndexForGlyphAtIndex:glyph];
+  NSParagraphStyle *original = [currentTextStorage
+    attribute:NSParagraphStyleAttributeName atIndex:c effectiveRange:NULL];
+  CGFloat multiple = [original lineHeightMultiple];
+  if (multiple > 0 && multiple != 1 && isfinite(multiple))
+    {
+      NSMutableParagraphStyle *spacing = AUTORELEASE([original mutableCopy]);
+      NSFont *font = [currentTextStorage attribute:NSFontAttributeName
+        atIndex:c effectiveRange:NULL];
+      CGFloat height = [font defaultLineHeightForFont] * multiple;
+      [spacing setMinimumLineHeight:MAX([original minimumLineHeight], height)];
+      currentParagraphStyle = spacing;
+    }
+  NSArray *tabs = [original tabStops];
+  NSTextTab *last = [tabs lastObject];
+  if ([last tabStopType] != NSRightTabStopType
+      && [last tabStopType] != NSCenterTabStopType) return;
+  NSString *string = [currentTextStorage string];
+  NSUInteger start, end, contentsEnd;
+  [string getParagraphStart:&start end:&end contentsEnd:&contentsEnd
+    forRange:NSMakeRange(c, 0)];
+  NSRange tab = [string rangeOfString:@"\t" options:NSBackwardsSearch
+    range:NSMakeRange(start, contentsEnd - start)];
+  if (tab.location == NSNotFound) return;
+  CGFloat width = 0;
+  NSUInteger i = NSMaxRange(tab);
+  while (i < contentsEnd)
+    {
+      NSRange run;
+      NSFont *font = [currentTextStorage attribute:NSFontAttributeName
+        atIndex:i effectiveRange:&run];
+      NSUInteger stop = MIN(NSMaxRange(run), contentsEnd);
+      width += [font widthOfString:[string substringWithRange:
+        NSMakeRange(i, stop - i)]];
+      i = stop;
+    }
+  if ([last tabStopType] == NSCenterTabStopType) width /= 2;
+  NSMutableParagraphStyle *adjusted =
+    AUTORELEASE([currentParagraphStyle mutableCopy]);
+  NSMutableArray *stops = [NSMutableArray arrayWithArray:tabs];
+  [stops removeLastObject];
+  [stops addObject:AUTORELEASE([[NSTextTab alloc]
+    initWithType:NSLeftTabStopType location:MAX(0, [last location] - width)])];
+  [adjusted setTabStops:stops];
+  currentParagraphStyle = adjusted;
+  paragraphRange.length = MIN(NSMaxRange(paragraphRange), end)
+    - paragraphRange.location;
+  /* Cached glyphs may span several paragraphs with the same style, but
+     each trailing field has its own width. */
+  for (i = 0; i < cacheLength; i++)
+    if ([currentLayoutManager characterIndexForGlyphAtIndex:cacheBase + i]
+        >= end)
+      { cacheLength = i; atEnd = YES; break; }
+}
 
 /* GNUstep does not break on Word's form feeds or Unicode line separators.
    End the cache at these characters so ordinary line layout stops there. */

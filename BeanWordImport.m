@@ -74,6 +74,43 @@ static NSColor *HexColor(NSString *hex)
   return [NSColor colorWithCalibratedRed:((rgb >> 16) & 255)/255.0
     green:((rgb >> 8) & 255)/255.0 blue:(rgb & 255)/255.0 alpha:1];
 }
+static NSString *WordNumber(NSInteger number, NSString *format)
+{
+  if (([format isEqual:@"lowerLetter"] || [format isEqual:@"upperLetter"])
+      && number > 0)
+    {
+      NSMutableString *letters = [NSMutableString string];
+      while (number > 0)
+        {
+          number--;
+          [letters insertString:[NSString stringWithFormat:@"%C",
+            (unichar)('A' + number % 26)] atIndex:0];
+          number /= 26;
+        }
+      return [format isEqual:@"lowerLetter"]
+        ? [letters lowercaseString] : letters;
+    }
+  if (([format isEqual:@"lowerRoman"] || [format isEqual:@"upperRoman"])
+      && number > 0 && number < 4000)
+    {
+      const NSInteger values[] = {1000, 900, 500, 400, 100, 90, 50,
+        40, 10, 9, 5, 4, 1};
+      NSArray *symbols = [NSArray arrayWithObjects:@"M", @"CM", @"D", @"CD",
+        @"C", @"XC", @"L", @"XL", @"X", @"IX", @"V", @"IV", @"I", nil];
+      NSMutableString *roman = [NSMutableString string];
+      NSUInteger i;
+      for (i = 0; i < 13; i++)
+        while (number >= values[i])
+          {
+            [roman appendString:[symbols objectAtIndex:i]];
+            number -= values[i];
+          }
+      return [format isEqual:@"lowerRoman"] ? [roman lowercaseString] : roman;
+    }
+  return [NSString stringWithFormat:[format isEqual:@"decimalZero"]
+    ? @"%02ld" : @"%ld", (long)number];
+}
+
 static void Append(NSMutableAttributedString *out, NSString *text, NSDictionary *attrs)
 {
   if (text) [out appendAttributedString:[[[NSAttributedString alloc]
@@ -104,6 +141,7 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
   NSMutableDictionary *relationships;
   NSMutableDictionary *styles;
   NSMutableDictionary *numbers;
+  NSMutableDictionary *numberInstances;
   NSMutableDictionary *counters;
   NSMutableAttributedString *text;
   NSMutableDictionary *documentAttributes;
@@ -118,6 +156,7 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
 - (void)dealloc
 {
   [parts release]; [relationships release]; [styles release]; [numbers release];
+  RELEASE(numberInstances);
   [counters release]; [text release]; [documentAttributes release];
   if (styleDoc) xmlFreeDoc(styleDoc);
   if (numberDoc) xmlFreeDoc(numberDoc);
@@ -181,9 +220,13 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
     ([align isEqual:@"right"] || [align isEqual:@"end"]) ? NSRightTextAlignment :
     ([align isEqual:@"both"] ? NSJustifiedTextAlignment : NSLeftTextAlignment)];
   xmlNode *n = Child(props, "ind");
+  CGFloat firstOffset = [p firstLineHeadIndent] - [p headIndent];
   if (Prop(n, "left")) [p setHeadIndent:[Prop(n, "left") doubleValue]/20];
   if (Prop(n, "right")) [p setTailIndent:-[Prop(n, "right") doubleValue]/20];
-  if (n) [p setFirstLineHeadIndent:[p headIndent] + [Prop(n, "firstLine") doubleValue]/20 - [Prop(n, "hanging") doubleValue]/20];
+  if (Prop(n, "hanging")) firstOffset = -[Prop(n, "hanging") doubleValue] / 20;
+  else if (Prop(n, "firstLine"))
+    firstOffset = [Prop(n, "firstLine") doubleValue] / 20;
+  if (n) [p setFirstLineHeadIndent:[p headIndent] + firstOffset];
   n = Child(props, "spacing");
   if (Prop(n, "before")) [p setParagraphSpacingBefore:[Prop(n, "before") doubleValue]/20];
   if (Prop(n, "after")) [p setParagraphSpacing:[Prop(n, "after") doubleValue]/20];
@@ -197,17 +240,40 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
   n = Child(props, "tabs");
   if (n)
     {
-      NSMutableArray *tabs = [NSMutableArray array];
+      NSMutableArray *tabs = [attrs objectForKey:@"BeanWordExplicitTabs"]
+        ? [NSMutableArray arrayWithArray:[p tabStops]] : [NSMutableArray array];
       for (n = n->children; n; n = n->next)
-        if (Named(n, "tab") && ![Prop(n, "val") isEqual:@"clear"])
+        if (Named(n, "tab"))
           {
+            CGFloat location = [Prop(n, "pos") doubleValue] / 20;
+            NSInteger i;
+            for (i = [tabs count] - 1; i >= 0; i--)
+              if (fabs([[tabs objectAtIndex:i] location] - location) < .01)
+                [tabs removeObjectAtIndex:i];
             NSString *val = Prop(n, "val");
-            NSTextTabType type = [val isEqual:@"right"] ? NSRightTabStopType :
-              [val isEqual:@"center"] ? NSCenterTabStopType : [val isEqual:@"decimal"] ? NSDecimalTabStopType : NSLeftTabStopType;
-            [tabs addObject:[[[NSTextTab alloc] initWithType:type location:[Prop(n, "pos") doubleValue]/20] autorelease]];
+            if ([val isEqual:@"clear"]) continue;
+            NSTextAlignment alignment = [val isEqual:@"right"]
+              ? NSRightTextAlignment : [val isEqual:@"center"]
+              ? NSCenterTextAlignment : NSLeftTextAlignment;
+            NSString *leader = Prop(n, "leader");
+            NSDictionary *options = leader ? [NSDictionary
+              dictionaryWithObject:leader forKey:BeanTabLeaderOption] : nil;
+            NSTextTab *tab = AUTORELEASE([[NSTextTab alloc]
+              initWithTextAlignment:alignment location:location options:options]);
+            if ([val isEqual:@"decimal"])
+              tab = AUTORELEASE([[NSTextTab alloc]
+                initWithType:NSDecimalTabStopType location:location]);
+            [tabs addObject:tab];
           }
+      [attrs setObject:[NSNumber numberWithBool:YES]
+        forKey:@"BeanWordExplicitTabs"];
       [p setTabStops:tabs];
     }
+  xmlNode *numbering = Child(props, "numPr");
+  if (Value(numbering, "numId"))
+    [attrs setObject:Value(numbering, "numId") forKey:@"BeanWordNumId"];
+  if (Value(numbering, "ilvl"))
+    [attrs setObject:Value(numbering, "ilvl") forKey:@"BeanWordNumLevel"];
   [attrs setObject:p forKey:NSParagraphStyleAttributeName];
 }
 - (void)style:(NSString *)name attributes:(NSMutableDictionary *)attrs depth:(NSUInteger)depth
@@ -219,6 +285,102 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
   [self paragraphProperties:Child(s, "pPr") attributes:attrs];
   [self runProperties:Child(s, "rPr") attributes:attrs];
 }
+- (xmlNode *)level:(NSInteger)level number:(NSString *)number
+{
+  xmlNode *instance = [[numberInstances objectForKey:number] pointerValue];
+  xmlNode *n;
+  for (n = instance ? instance->children : NULL; n; n = n->next)
+    if (Named(n, "lvlOverride") && [Prop(n, "ilvl") integerValue] == level
+        && Child(n, "lvl")) return Child(n, "lvl");
+  xmlNode *abstract = [[numbers objectForKey:number] pointerValue];
+  for (n = abstract ? abstract->children : NULL; n; n = n->next)
+    if (Named(n, "lvl") && [Prop(n, "ilvl") integerValue] == level) return n;
+  return NULL;
+}
+
+- (NSInteger)startForLevel:(NSInteger)level number:(NSString *)number
+{
+  xmlNode *instance = [[numberInstances objectForKey:number] pointerValue];
+  xmlNode *n;
+  for (n = instance ? instance->children : NULL; n; n = n->next)
+    if (Named(n, "lvlOverride") && [Prop(n, "ilvl") integerValue] == level
+        && Value(n, "startOverride"))
+      return [Value(n, "startOverride") integerValue];
+  NSString *start = Value([self level:level number:number], "start");
+  return start ? [start integerValue] : 1;
+}
+
+- (void)appendNumberWithAttributes:(NSMutableDictionary *)attrs
+                       properties:(xmlNode *)properties
+                            style:(NSString *)styleName
+{
+  NSString *number = [attrs objectForKey:@"BeanWordNumId"];
+  NSString *levelString = [attrs objectForKey:@"BeanWordNumLevel"];
+  NSInteger level = levelString ? [levelString integerValue] : 0;
+  if (!number || [number isEqual:@"0"]) return;
+  if (!levelString)
+    {
+      NSInteger i;
+      for (i = 0; i < 9; i++)
+        if ([Value([self level:i number:number], "pStyle") isEqual:styleName])
+          { level = i; break; }
+    }
+  if (level < 0 || level > 8) return;
+  xmlNode *definition = [self level:level number:number];
+  if (!definition) return;
+  NSString *key = [NSString stringWithFormat:@"%@:%ld", number, (long)level];
+  NSNumber *previous = [counters objectForKey:key];
+  NSInteger value = previous ? [previous integerValue] + 1
+    : [self startForLevel:level number:number];
+  [counters setObject:[NSNumber numberWithInteger:value] forKey:key];
+  NSInteger i;
+  for (i = level + 1; i < 9; i++)
+    {
+      NSString *restart = Value([self level:i number:number], "lvlRestart");
+      NSInteger trigger = restart ? [restart integerValue] - 1 : i - 1;
+      if (trigger >= 0 && level <= trigger)
+        [counters removeObjectForKey:[NSString stringWithFormat:
+          @"%@:%ld", number, (long)i]];
+    }
+  NSString *format = Value(definition, "numFmt");
+  NSString *pattern = Value(definition, "lvlText");
+  if (!pattern) pattern = [format isEqual:@"bullet"] ? @"•" : @"%1.";
+  NSMutableString *label = [NSMutableString stringWithString:pattern];
+  if ([format isEqual:@"bullet"])
+    {
+      /* Word's Symbol-font bullet is in a private-use code point. */
+      [label replaceOccurrencesOfString:@"\uf0b7" withString:@"•"
+        options:0 range:NSMakeRange(0, [label length])];
+    }
+  else
+    for (i = 0; i <= level; i++)
+      {
+        NSNumber *count = [counters objectForKey:[NSString stringWithFormat:
+          @"%@:%ld", number, (long)i]];
+        NSInteger n = count ? [count integerValue]
+          : [self startForLevel:i number:number];
+        NSString *fmt = On(Child(definition, "isLgl")) ? @"decimal"
+          : Value([self level:i number:number], "numFmt");
+        [label replaceOccurrencesOfString:
+          [NSString stringWithFormat:@"%%%ld", (long)i + 1]
+          withString:WordNumber(n, fmt) options:0
+          range:NSMakeRange(0, [label length])];
+      }
+  [self paragraphProperties:Child(definition, "pPr") attributes:attrs];
+  [self paragraphProperties:properties attributes:attrs];
+  NSMutableDictionary *marker =
+    [NSMutableDictionary dictionaryWithDictionary:attrs];
+  [self runProperties:Child(definition, "rPr") attributes:marker];
+  [marker removeObjectForKey:@"BeanWordNumId"];
+  [marker removeObjectForKey:@"BeanWordNumLevel"];
+  [marker removeObjectForKey:@"BeanWordExplicitTabs"];
+  if ([format isEqual:@"none"] || ![label length]) return;
+  Append(text, label, marker);
+  NSString *suffix = Value(definition, "suff");
+  if (![suffix isEqual:@"nothing"])
+    Append(text, [suffix isEqual:@"space"] ? @" " : @"\t", marker);
+}
+
 - (void)inlineNodes:(xmlNode *)node attributes:(NSDictionary *)base
 {
   for (; node; node = node->next)
@@ -297,20 +459,11 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
           if (On(Child(pr, "pageBreakBefore")) && [text length] > 0
               && [[text string] characterAtIndex:[text length]-1] != '\f')
             Append(text, @"\f", attrs);
-          xmlNode *np = Child(pr, "numPr");
-          NSString *num = Value(np, "numId"), *level = Value(np, "ilvl");
-          if (num && ![num isEqual:@"0"])
-            {
-              if (!level) level = @"0";
-              xmlNode *abstract = [[numbers objectForKey:num] pointerValue];
-              xmlNode *lvl;
-              for (lvl = abstract ? abstract->children : NULL; lvl; lvl = lvl->next)
-                if (Named(lvl, "lvl") && [Prop(lvl, "ilvl") isEqual:level]) break;
-              NSString *key = [NSString stringWithFormat:@"%@:%@", num, level];
-              NSInteger number = [counters objectForKey:key] ? [[counters objectForKey:key] integerValue]+1 : MAX(1, [Value(lvl, "start") integerValue]);
-              [counters setObject:[NSNumber numberWithInteger:number] forKey:key];
-              Append(text, [Value(lvl, "numFmt") isEqual:@"bullet"] ? @"•\t" : [NSString stringWithFormat:@"%ld.\t", (long)number], attrs);
-            }
+          [self appendNumberWithAttributes:attrs properties:pr
+            style:Value(pr, "pStyle")];
+          [attrs removeObjectForKey:@"BeanWordNumId"];
+          [attrs removeObjectForKey:@"BeanWordNumLevel"];
+          [attrs removeObjectForKey:@"BeanWordExplicitTabs"];
           [self inlineNodes:node->children attributes:attrs];
           Append(text, @"\n", attrs);
         }
@@ -436,6 +589,7 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
     { if (doc) xmlFreeDoc(doc); WordError(error, @"This file is not a valid Word DOCX document."); return nil; }
   relationships = [NSMutableDictionary new]; styles = [NSMutableDictionary new];
   numbers = [NSMutableDictionary new]; counters = [NSMutableDictionary new];
+  numberInstances = [[NSMutableDictionary alloc] init];
   text = [[NSMutableAttributedString alloc] init]; documentAttributes = [NSMutableDictionary new];
   xmlDoc *rels = ReadXML([parts objectForKey:@"word/_rels/document.xml.rels"]);
   xmlNode *n;
@@ -456,6 +610,8 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
   for (n = numberRoot ? numberRoot->children : NULL; n; n = n->next)
     if (Named(n, "num") && Prop(n, "numId"))
       {
+        [numberInstances setObject:[NSValue valueWithPointer:n]
+          forKey:Prop(n, "numId")];
         xmlNode *a;
         for (a = numberRoot->children; a; a = a->next)
           if (Named(a, "abstractNum") && [Prop(a, "abstractNumId") isEqual:Value(n, "abstractNumId")])

@@ -68,3 +68,67 @@ layout = '''<w:p><w:r><w:t>Before page break</w:t><w:br w:type="page"/>
 <w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Third page</w:t>
 </w:r></w:p>'''
 package('layout.docx', layout)
+
+heading_styles = f'''<w:styles xmlns:w="{w}">
+<w:style w:type="paragraph" w:default="1" w:styleId="Normal">
+<w:pPr><w:ind w:firstLine="240"/></w:pPr>
+<w:rPr><w:rFonts w:ascii="DejaVu Sans"/><w:sz w:val="24"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading1"><w:basedOn w:val="Normal"/>
+<w:pPr><w:numPr><w:numId w:val="8"/></w:numPr></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading2"><w:basedOn w:val="Heading1"/>
+<w:pPr><w:numPr><w:ilvl w:val="1"/></w:numPr></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Heading3"><w:basedOn w:val="Heading2"/>
+<w:pPr><w:numPr><w:ilvl w:val="2"/></w:numPr></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC1"><w:basedOn w:val="Normal"/>
+<w:pPr><w:spacing w:line="480" w:lineRule="auto"/><w:tabs>
+<w:tab w:val="right" w:pos="9360" w:leader="dot"/>
+</w:tabs></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC2"><w:basedOn w:val="TOC1"/>
+<w:pPr><w:ind w:left="240"/></w:pPr></w:style></w:styles>'''
+levels = ''.join(f'''<w:lvl w:ilvl="{level}"><w:start w:val="1"/>
+<w:numFmt w:val="decimal"/><w:pStyle w:val="Heading{level+1}"/>
+<w:lvlText w:val="{pattern}"/><w:suff w:val="space"/>
+<w:pPr><w:ind w:left="0" w:firstLine="0"/></w:pPr></w:lvl>'''
+    for level, pattern in enumerate(['Chapter %1:', '%1.%2', '%1.%2.%3']))
+heading_numbers = f'''<w:numbering xmlns:w="{w}">
+<w:abstractNum w:abstractNumId="8">{levels}</w:abstractNum>
+<w:abstractNum w:abstractNumId="10"><w:lvl w:ilvl="0"><w:start w:val="4"/>
+<w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1)"/>
+<w:suff w:val="space"/></w:lvl></w:abstractNum>
+<w:abstractNum w:abstractNumId="11"><w:lvl w:ilvl="0"><w:start w:val="27"/>
+<w:numFmt w:val="upperLetter"/><w:lvlText w:val="%1."/>
+<w:suff w:val="space"/></w:lvl></w:abstractNum>
+<w:num w:numId="8"><w:abstractNumId w:val="8"/></w:num>
+<w:num w:numId="9"><w:abstractNumId w:val="8"/>
+<w:lvlOverride w:ilvl="0"><w:startOverride w:val="4"/></w:lvlOverride></w:num>
+<w:num w:numId="10"><w:abstractNumId w:val="10"/></w:num>
+<w:num w:numId="11"><w:abstractNumId w:val="11"/></w:num></w:numbering>'''
+heading_body = '''<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>
+<w:r><w:t>First entry</w:t><w:tab/><w:t>1</w:t></w:r></w:p>
+<w:p><w:pPr><w:pStyle w:val="TOC1"/></w:pPr>
+<w:r><w:t>Second entry</w:t><w:tab/><w:t>123</w:t></w:r></w:p>
+<w:p><w:pPr><w:pStyle w:val="TOC2"/></w:pPr>
+<w:hyperlink w:anchor="subsection"><w:r><w:t>Nested entry</w:t><w:tab/>
+<w:t>12</w:t></w:r></w:hyperlink></w:p>
+<w:p><w:pPr><w:pStyle w:val="TOC1"/><w:tabs><w:tab w:val="clear"
+w:pos="9360"/><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr>
+<w:r><w:t>Cleared tab</w:t></w:r></w:p>
+<w:p><w:r><w:br w:type="page"/></w:r></w:p>'''
+for level, label in [(1, 'First section'), (2, 'Nested section'), (3, 'Detail'),
+                     (3, 'Second detail'), (2, 'Another subsection'),
+                     (3, 'Reset detail'), (1, 'Second section'),
+                     (2, 'Nested again')]:
+    heading_body += f'''<w:p><w:pPr><w:pStyle w:val="Heading{level}"/></w:pPr>
+<w:r><w:t>{label}</w:t></w:r></w:p>'''
+for num, label in [(0, 'Unnumbered heading'), (9, 'Restarted section'),
+                   (10, 'Roman item'), (11, 'Alphabetic item')]:
+    heading_body += f'''<w:p><w:pPr><w:pStyle w:val="Heading1"/>
+<w:numPr><w:numId w:val="{num}"/></w:numPr></w:pPr>
+<w:r><w:t>{label}</w:t></w:r></w:p>'''
+heading_body += '''<w:sectPr><w:pgSz w:w="12240" w:h="15840"/>
+<w:pgMar w:top="1440" w:bottom="1440" w:left="1440" w:right="1440"/>
+</w:sectPr>'''
+package('headings.docx', heading_body, {
+    'word/styles.xml': xml(heading_styles),
+    'word/numbering.xml': xml(heading_numbers),
+})

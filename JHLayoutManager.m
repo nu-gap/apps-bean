@@ -262,6 +262,9 @@
 		}
     } 
     [super drawGlyphsForGlyphRange:glyphRange atPoint:containerOrigin];
+#ifdef GNUSTEP
+    BeanDrawTabLeaders(self, glyphRange, containerOrigin);
+#endif
 }
 
 -(void)setShowInvisibleCharacters:(BOOL)flag

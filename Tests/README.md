@@ -195,3 +195,11 @@ PDFs to `/tmp/bean-word-{rich,layout,home}.pdf` (the home output is generated
 only when a long optional input is provided). The visual check uses Poppler
 to verify that the image and table shading actually render. All table layout
 code lives in Bean; no GNUstep library changes are required.
+
+The headings fixture covers numbering inherited through heading styles,
+multilevel labels and restarts, explicit suppression, start overrides, Roman
+and alphabetic markers, and inherited or cleared TOC tabs. Layout checks
+verify right-aligned page numbers, hierarchical indents, double spacing,
+and retention after a native save/reopen. PDF checks verify visible section
+labels and dot leaders. The imported TOC retains Word's saved field results;
+Bean does not regenerate its page references after repagination or editing.
