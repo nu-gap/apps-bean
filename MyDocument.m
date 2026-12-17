@@ -111,6 +111,7 @@ const OSType kMyAppCreatorCode = 'bEAN';
 #ifdef GNUSTEP
 #import "BeanSafety.h"
 #import "BeanWordImport.h"
+#import "BeanTableLayout.h"
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -851,6 +852,20 @@ const OSType kMyAppCreatorCode = 'bEAN';
 //	write fileWrapper to disk
 - (NSFileWrapper *)fileWrapperOfType:(NSString *)typeName error:(NSError **)outError
 {
+#ifdef GNUSTEP
+  if (![typeName isEqual:RTFDDoc] && ![typeName isEqual:BeanDoc]
+      && BeanHasTables(textStorage))
+    {
+      if (outError)
+        *outError = [NSError errorWithDomain:NSCocoaErrorDomain
+          code:NSFileWriteUnknownError userInfo:
+          [NSDictionary dictionaryWithObject:
+            @"Save this document as RTFD or Bean to keep its editable tables."
+            forKey:NSLocalizedDescriptionKey]];
+      return nil;
+    }
+#endif
+
 	//	get a dictionary of the document-wide attributes for this file
 	NSMutableDictionary *dict = [self fileDictionary];
 
@@ -954,7 +969,23 @@ const OSType kMyAppCreatorCode = 'bEAN';
 	//	the dictionary tells fileWrapperFromRange what file format to write the file in
 	if ([typeName isEqualToString:RTFDDoc] || [typeName isEqualToString:BeanDoc])
 	{
-		return [textStorage RTFDFileWrapperFromRange:NSMakeRange(0,[textStorage length]) documentAttributes:dict];
+        NSAttributedString *output = textStorage;
+#ifdef GNUSTEP
+        if (BeanHasTables(textStorage))
+          {
+            NSMutableAttributedString *copy =
+              AUTORELEASE([textStorage mutableCopy]);
+            [copy removeAttribute:BeanTableCellsAttribute
+              range:NSMakeRange(0, [copy length])];
+            output = copy;
+          }
+#endif
+        NSFileWrapper *wrapper = [output RTFDFileWrapperFromRange:
+          NSMakeRange(0, [output length]) documentAttributes:dict];
+#ifdef GNUSTEP
+        BeanWriteTables(textStorage, wrapper);
+#endif
+        return wrapper;
 	} 
 	else
 	{
@@ -1047,7 +1078,14 @@ NSString *universalTypeForFile(NSString *filename)
       [self closeTheTransientDocument];
       [loadedText release];
       loadedText = [imported retain];
-      [self updateDocumentAttributes:attributes];
+      /* Word files do not carry Bean's view-mode attribute. Missing must
+         not be interpreted as an explicit request for continuous text. */
+      NSMutableDictionary *importAttributes =
+        [NSMutableDictionary dictionaryWithDictionary:
+          attributes ? attributes : [NSDictionary dictionary]];
+      [importAttributes setObject:[NSNumber numberWithInt:1]
+        forKey:NSViewModeDocumentAttribute];
+      [self updateDocumentAttributes:importAttributes];
       [self setCurrentFileType:typeName];
       return YES;
     }
@@ -1112,7 +1150,14 @@ NSString *universalTypeForFile(NSString *filename)
 	{
 		NSDictionary *docAttrs;
 		loadedText = [[NSAttributedString alloc] initWithRTFDFileWrapper:fileWrapper documentAttributes:&docAttrs];
-		if (loadedText) { [self updateDocumentAttributes:docAttrs]; }
+		if (loadedText)
+          {
+#ifdef GNUSTEP
+            NSAttributedString *restored = BeanReadTables(loadedText, fileWrapper);
+            ASSIGN(loadedText, restored);
+#endif
+            [self updateDocumentAttributes:docAttrs];
+          }
 		return YES;
 	}
 	//	check for other types of file packages (=folders) besides RTFD and BEAN and inform user that we don't read them
@@ -1911,7 +1956,8 @@ NSString *universalTypeForFile(NSString *filename)
 
 	//	continuous text view vs. layout mode 14 June 2007 BH
 	//	bugfix: 7 Aug 2007 was reversing viewtype in document attribtues
-	if (![defaults boolForKey:@"prefShowLayoutView"] && [self fileName]==nil)
+	if (![defaults boolForKey:@"prefShowLayoutView"]
+        && [self fileName] == nil && loadedText == nil)
 	{
 		[self setTheViewType:nil];
 	}
@@ -2427,7 +2473,7 @@ NSInteger encSort(id array1, id array2, void *context)
 		[[self layoutManager] addTextContainer:textContainer];
 		[pageView setNeedsDisplay:YES];
 		//	recalculate and refresh image of pages on screen
-		[pageView setNumberOfPages:[textContainers count]];
+		[pageView setNumberOfPages:[[layoutManager textContainers] count]];
 		[pageView recalculateFrame];
 	}
 
@@ -2450,7 +2496,7 @@ NSInteger encSort(id array1, id array2, void *context)
 	
 	[[lastContainer textView] removeFromSuperview];
 	[[lastContainer layoutManager] removeTextContainerAtIndex:[textContainers count] - 1];
-	[pageView setNumberOfPages:[textContainers count]];
+	[pageView setNumberOfPages:[[layoutManager textContainers] count]];
 	[pageView recalculateFrame];
 	
 	//	maintain ruler state
@@ -3146,10 +3192,9 @@ NSInteger encSort(id array1, id array2, void *context)
 	if ([self shouldUseAltTextColors]) [self updateAltTextColors];
 	
 	//	a fix for a problem that also occurs in TextEdit: erasing all text leaves empty containers that don't go away until you type again
-	NSArray *containers = [layoutManager textContainers];
 	if ([[layoutManager textStorage] length] == 0)
 	{
-		while ([containers count] > 1) 
+		while ([[layoutManager textContainers] count] > 1)
 		{
 			[self removePage];
 		}
@@ -3895,6 +3940,10 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 		[self addPageWithFlag:YES];
 		//	remove the continuous text view text container
 		if (textView) { [[self layoutManager] removeTextContainerAtIndex:0]; }
+#ifdef GNUSTEP
+        [layoutManager invalidateLayoutForCharacterRange:
+          NSMakeRange(0, [textStorage length]) actualCharacterRange:NULL];
+#endif
 		//	Bean becomes so sluggish as to be un-usable if you let the layoutManager repaginate in the background, so we layout the whole shmo
 		[self doForegroundLayoutToCharacterIndex:INT_MAX];
 		[pageView setNumberOfPages:[[layoutManager textContainers] count]];
@@ -4700,6 +4749,13 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 			NSTextContainer *textContainer = [textContainers objectAtIndex:0];
 			[[textContainer textView] setFrame:textFrame];
 			[textContainer setContainerSize:NSMakeSize(viewWidth, viewHeight)];
+#ifdef GNUSTEP
+            /* Removing later pages must invalidate the first page even
+               when its dimensions stay unchanged. Otherwise it remains
+               marked complete and the removed pages are never recreated. */
+            [layoutManager invalidateLayoutForCharacterRange:
+              NSMakeRange(0, [textStorage length]) actualCharacterRange:NULL];
+#endif
 		}
 		[pageView setPrintInfo:[self printInfo]];
 		//	if a page is added or removed

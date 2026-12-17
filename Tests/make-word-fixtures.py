@@ -48,3 +48,23 @@ package('malformed.docx', '', {'word/document.xml': b'<document><body>'})
 (root/'disguised.doc').write_bytes(b'{\\rtf1\\ansi A disguised Word document.\\par}')
 (root/'invalid.doc').write_bytes(b'Not a Word document')
 (root/'invalid.docx').write_bytes(b'Not a ZIP archive')
+
+# Exercise real layout rather than only preserving table strings.
+layout = '''<w:p><w:r><w:t>Before page break</w:t><w:br w:type="page"/>
+<w:t>After page break</w:t></w:r></w:p>
+<w:tbl><w:tblPr><w:tblBorders>
+<w:top w:val="single" w:sz="8"/><w:bottom w:val="single" w:sz="8"/>
+<w:left w:val="single" w:sz="8"/><w:right w:val="single" w:sz="8"/>
+<w:insideH w:val="single" w:sz="8"/><w:insideV w:val="single" w:sz="8"/>
+</w:tblBorders></w:tblPr><w:tblGrid>
+<w:gridCol w:w="2400"/><w:gridCol w:w="3600"/></w:tblGrid>
+<w:tr><w:tc><w:tcPr><w:shd w:fill="00FFFF"/></w:tcPr>
+<w:p><w:r><w:t>Left first line</w:t><w:br/><w:t>Left second line</w:t>
+</w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Right first line</w:t>
+<w:br/><w:t>Right second line</w:t></w:r></w:p></w:tc></w:tr>
+<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>
+<w:p><w:r><w:t>Merged editable cell</w:t></w:r></w:p></w:tc></w:tr>
+</w:tbl><w:p><w:r><w:t>After table</w:t></w:r></w:p>
+<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Third page</w:t>
+</w:r></w:p>'''
+package('layout.docx', layout)

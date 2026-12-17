@@ -187,3 +187,11 @@ existing paragraph-fidelity check; the same check fails in an isolated build
 of the unchanged baseline. A baseline full-suite run also reproduced the
 previously documented intermittent segmentation fault. These are not fixed by
 Word import support.
+
+DOCX layout regressions check explicit page breaks, aligned editable cells,
+wrapping, horizontal merges, mouse placement in a multiline cell, row reflow
+after editing, and native save/reopen of table metadata. Window tests render
+PDFs to `/tmp/bean-word-{rich,layout,home}.pdf` (the home output is generated
+only when a long optional input is provided). The visual check uses Poppler
+to verify that the image and table shading actually render. All table layout
+code lives in Bean; no GNUstep library changes are required.

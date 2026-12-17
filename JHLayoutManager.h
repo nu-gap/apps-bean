@@ -44,6 +44,9 @@
 	unsigned int index;
 	// "cache" this setting to improve speed, slightly...
 	BOOL showInvisibleCharacters;
+#ifdef GNUSTEP
+        BOOL beanHasTables;
+#endif
 	BOOL showRulerAccessories;
 }
 

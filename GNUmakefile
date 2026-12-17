@@ -9,7 +9,7 @@ endif
 include $(GNUSTEP_MAKEFILES)/common.make
 
 APP_NAME = Bean
-Bean_OBJC_FILES = BeanWordImport.m BeanSafety.m main.m MyDocument.m PageView.m JHScrollView.m \
+Bean_OBJC_FILES = BeanTableLayout.m BeanWordImport.m BeanSafety.m main.m MyDocument.m PageView.m JHScrollView.m \
     InspectorController.m PrefWindowController.m JHLayoutManager.m \
     KBWordCountingTextStorage.m ServicesObject.m Controller.m \
     EncodeRTFwithPictures.m NSCursorExtensions.m JHScroller.m \

@@ -1,5 +1,8 @@
 #import <Cocoa/Cocoa.h>
 #import "BeanWordImport.h"
+#import "BeanTableLayout.h"
+#import "JHLayoutManager.h"
+#import <GNUstepGUI/GSDisplayServer.h>
 #import "MyDocument.h"
 #import "JHDocumentController.h"
 #include <unistd.h>
@@ -171,6 +174,27 @@ static void CheckExistingDocument(NSString *path)
   }
   Check([[[document textStorage] string] isEqual:[expected string]],
     @"existing DOCX text reaches the editor");
+  Check([document hasMultiplePages], @"Word opens in paginated mode");
+  JHLayoutManager *layout = [document layoutManager];
+  [layout glyphRangeForTextContainer:[[layout textContainers] lastObject]];
+  NSView *pages = [[document valueForKey:@"theScrollView"] documentView];
+  NSRange pageRange;
+  Check([pages knowsPageRange:&pageRange], @"Word exposes printable pages");
+  if ([[path lastPathComponent] isEqual:@"layout.docx"])
+    Check(pageRange.length == 3, @"all three explicit pages remain visible");
+  if ([expected length] > 20000)
+    Check(pageRange.length > 1, @"long Word document has separate pages");
+  NSMutableData *pdf = [NSMutableData data];
+  NSPrintOperation *op = [NSPrintOperation PDFOperationWithView:pages
+    insideRect:[pages bounds] toData:pdf printInfo:[document printInfo]];
+  [op setShowsPrintPanel:NO];
+  [op setShowsProgressPanel:NO];
+  Check([op runOperation], @"Word document renders to PDF");
+  NSString *pdfPath = [[path lastPathComponent] isEqual:@"layout.docx"]
+    ? @"/tmp/bean-word-layout.pdf" : ([expected length] > 20000
+      ? @"/tmp/bean-word-home.pdf" : @"/tmp/bean-word-rich.pdf");
+  [pdf writeToFile:pdfPath atomically:YES];
+  NSLog(@"Rendered %lu pages", (unsigned long)pageRange.length);
   Check([[NSData dataWithContentsOfFile:path] isEqual:before],
     @"existing DOCX bytes are unchanged");
   [document setDocEdited:NO];
@@ -181,12 +205,96 @@ static void CheckExistingDocument(NSString *path)
     (unsigned long)[expected length]);
 }
 
+static NSRect RectForText(NSLayoutManager *layout, NSString *needle)
+{
+  NSRange chars = [[[layout textStorage] string] rangeOfString:needle];
+  Check(chars.location != NSNotFound, @"layout test text exists");
+  NSRange glyphs = [layout glyphRangeForCharacterRange:chars
+    actualCharacterRange:NULL];
+  return [layout lineFragmentRectForGlyphAtIndex:glyphs.location
+    effectiveRange:NULL];
+}
+
+static void CheckTableLayout(void)
+{
+  NSAttributedString *imported = BeanImportWord(Fixture(@"layout.docx"), YES,
+    NULL, NULL);
+  Check(imported != nil, @"layout fixture imports");
+  NSTextStorage *storage = AUTORELEASE([[NSTextStorage alloc]
+    initWithAttributedString:imported]);
+  JHLayoutManager *layout = AUTORELEASE([[JHLayoutManager alloc] init]);
+  [storage addLayoutManager:layout];
+  NSUInteger i;
+  for (i = 0; i < 5; i++)
+    {
+      NSTextContainer *container = AUTORELEASE([[NSTextContainer alloc]
+        initWithContainerSize:NSMakeSize(468, 648)]);
+      [layout addTextContainer:container];
+    }
+  [layout glyphRangeForTextContainer:[[layout textContainers] lastObject]];
+  NSArray *names = [NSArray arrayWithObjects:@"Before page break",
+    @"After page break", @"Third page", nil];
+  for (i = 0; i < [names count]; i++)
+    {
+      NSRange chars = [[storage string] rangeOfString:[names objectAtIndex:i]];
+      NSUInteger glyph = [layout glyphRangeForCharacterRange:chars
+        actualCharacterRange:NULL].location;
+      Check([layout textContainerForGlyphAtIndex:glyph effectiveRange:NULL]
+        == [[layout textContainers] objectAtIndex:i],
+        @"explicit Word page break advances to the next page");
+    }
+  NSRect left = RectForText(layout, @"Left first line");
+  NSRect right = RectForText(layout, @"Right first line");
+  Check(fabs(left.origin.y - right.origin.y) < .1,
+    @"table columns start on the same row");
+  Check(right.origin.x >= NSMaxX(left), @"table columns do not overlap");
+  NSRect second = RectForText(layout, @"Right second line");
+  Check(second.origin.y > right.origin.y, @"line break inside editable cell");
+  NSPoint click = NSMakePoint(second.origin.x + 2, second.origin.y + 2);
+  NSUInteger hit = [layout glyphIndexForPoint:click
+    inTextContainer:[[layout textContainers] objectAtIndex:1]
+    fractionOfDistanceThroughGlyph:NULL];
+  NSUInteger character = [layout characterIndexForGlyphAtIndex:hit];
+  Check(NSLocationInRange(character,
+    [[storage string] rangeOfString:@"Right second line"]),
+    @"mouse placement reaches the second line of the second cell");
+  NSRect merged = RectForText(layout, @"Merged editable cell");
+  Check(merged.size.width > left.size.width + right.size.width,
+    @"horizontal merge spans both columns");
+  NSRange edit = [[storage string] rangeOfString:@"Left first line"];
+  NSDictionary *cell = [storage attributesAtIndex:edit.location
+    effectiveRange:NULL];
+  [storage replaceCharactersInRange:NSMakeRange(edit.location, 0)
+    withAttributedString:AUTORELEASE([[NSAttributedString alloc]
+      initWithString:@"Inserted text that wraps across several lines "
+      attributes:cell])];
+  [layout glyphRangeForTextContainer:[[layout textContainers] lastObject]];
+  NSRect moved = RectForText(layout, @"Merged editable cell");
+  Check(moved.origin.y > merged.origin.y,
+    @"editing a cell reflows the following row");
+  Check(fabs(RectForText(layout, @"Right first line").origin.x
+    - right.origin.x) < .1, @"editing preserves the neighboring column");
+  NSFileWrapper *wrapper = [storage RTFDFileWrapperFromRange:
+    NSMakeRange(0, [storage length]) documentAttributes:nil];
+  BeanWriteTables(storage, wrapper);
+  NSAttributedString *rtfd = AUTORELEASE([[NSAttributedString alloc]
+    initWithRTFDFileWrapper:wrapper documentAttributes:NULL]);
+  NSAttributedString *restored = BeanReadTables(rtfd, wrapper);
+  NSRange range = [[restored string] rangeOfString:@"Right first line"];
+  Check([[restored attribute:BeanTableCellsAttribute atIndex:range.location
+    effectiveRange:NULL] isEqual:[storage attribute:BeanTableCellsAttribute
+    atIndex:[[storage string] rangeOfString:@"Right first line"].location
+    effectiveRange:NULL]], @"native save restores editable table metadata");
+  NSLog(@"PASS: pagination, table geometry, cell editing, and table persistence");
+}
+
 int main(int argc, char **argv)
 {
   NSAutoreleasePool *pool = [NSAutoreleasePool new];
   alarm(90);
   [[NSProcessInfo processInfo] setProcessName:@"BeanWordImportTests"];
   [NSApplication sharedApplication];
+  Check(GSCurrentServer() != nil, @"GUI backend is installed and active");
   [JHDocumentController sharedInstance];
   NSSetUncaughtExceptionHandler(FailException);
   if (argc > 3 && strcmp(argv[3], "--open-only") == 0)
@@ -201,6 +309,7 @@ int main(int argc, char **argv)
       RELEASE(pool);
       return 0;
     }
+  CheckTableLayout();
   /* Import must work without any external converter on PATH. */
   setenv("PATH", "/nonexistent", 1);
   NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:[[NSProcessInfo processInfo] globallyUniqueString]];
@@ -236,6 +345,41 @@ int main(int argc, char **argv)
       Check([[NSData dataWithContentsOfFile:path] isEqual:data], @"source bytes unchanged");
       NSAttributedString *reopened = [[[NSAttributedString alloc] initWithRTFDFileWrapper:[[[NSFileWrapper alloc] initWithPath:output] autorelease] documentAttributes:NULL] autorelease];
       Check([[reopened string] isEqual:[[document textStorage] string]] && [reopened containsAttachments], @"saved text and image round trip");
+      if ([ext isEqual:@"docx"])
+        {
+          MyDocument *native = RETAIN([[JHDocumentController sharedInstance]
+            openDocumentWithContentsOfURL:[NSURL fileURLWithPath:output]
+            display:YES error:&error]);
+          Check(native != nil, @"saved native table document opens in Bean");
+          NSTextStorage *saved = [native textStorage];
+          NSRange cell = [[saved string] rangeOfString:@"Cell two"];
+          Check([saved attribute:BeanTableCellsAttribute atIndex:cell.location
+            effectiveRange:NULL] != nil,
+            @"document reader restores editable cells");
+          NSRect savedLeft = RectForText([native layoutManager], @"Cell one");
+          NSRect savedRight = RectForText([native layoutManager], @"Cell two");
+          Check(savedLeft.size.width > 0 && savedRight.origin.x > savedLeft.origin.x
+            && fabs(savedLeft.origin.y - savedRight.origin.y) < .1,
+            @"saved document displays aligned table columns");
+          id expectedCell = [saved attribute:BeanTableCellsAttribute
+            atIndex:cell.location effectiveRange:NULL];
+          NSTextView *view = [native firstTextView];
+          [view setSelectedRange:NSMakeRange(cell.location, 0)];
+          [view insertText:@"Typed "];
+          Check([[saved attribute:BeanTableCellsAttribute atIndex:cell.location
+            effectiveRange:NULL] isEqual:expectedCell],
+            @"typing at the start of a cell stays in that cell");
+          [[native undoManager] undo];
+          Check([[saved string] rangeOfString:@"Typed "].location == NSNotFound,
+            @"cell edit can be undone");
+          Check([document fileWrapperOfType:@"Rich Text Document (.rtf)"
+            error:&error] == nil && error != nil,
+            @"unsupported save cannot silently flatten editable cells");
+          [native setDocEdited:NO];
+          [native updateChangeCount:NSChangeCleared];
+          [native close];
+          RELEASE(native);
+        }
       [document setDocEdited:NO];
       [document updateChangeCount:NSChangeCleared];
       [document close];
@@ -265,6 +409,9 @@ int main(int argc, char **argv)
   CheckExistingDocument([[[NSFileManager defaultManager]
     currentDirectoryPath] stringByAppendingPathComponent:
       @"Tests/Fixtures/Word/rich.docx"]);
+  CheckExistingDocument([[[NSFileManager defaultManager]
+    currentDirectoryPath] stringByAppendingPathComponent:
+      @"Tests/Fixtures/Word/layout.docx"]);
   if (argc > 2)
     CheckExistingDocument([NSString stringWithUTF8String:argv[2]]);
   [[NSFileManager defaultManager] removeItemAtPath:directory error:NULL];

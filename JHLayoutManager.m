@@ -26,6 +26,9 @@
 //---------------------------------------------------------------------------------------------------------------------------//
 
 #import "JHLayoutManager.h"
+#ifdef GNUSTEP
+#import "BeanTableLayout.h"
+#endif
 
 #define SKT_RULER_MARKER_THICKNESS 12.0
 #define SKT_RULER_ACCESSORY_THICKNESS 0.0
@@ -36,6 +39,9 @@
 {
 	if (self = [super init])
 	{
+#ifdef GNUSTEP
+        [self setTypesetter:AUTORELEASE([[BeanTypesetter alloc] init])];
+#endif
 		unichar spaceUnichar = 0x00B7;
 		spaceCharacter = [[NSString alloc] initWithString:[NSString stringWithFormat:@"%C", spaceUnichar]];
 		unichar tabUnichar = 0x2192;
@@ -65,6 +71,118 @@
 	newPageCharacter = nil;
 	[super dealloc];
 }
+
+#ifdef GNUSTEP
+- (void)drawBackgroundForGlyphRange:(NSRange)range atPoint:(NSPoint)point
+{
+  BeanDrawTables(self, range, point);
+  [super drawBackgroundForGlyphRange:range atPoint:point];
+}
+
+/* Table columns are stored in reading order, so their line fragments need
+   not have increasing y coordinates. Use rectangles instead of GNUstep's
+   binary search by y for display and mouse placement. */
+- (NSRange)glyphRangeForBoundingRectWithoutAdditionalLayout:(NSRect)bounds
+                                         inTextContainer:(NSTextContainer *)container
+{
+  NSUInteger g = 0, first = NSNotFound, last = 0;
+  NSUInteger limit = [self firstUnlaidGlyphIndex];
+  while (g < limit)
+    {
+      NSRange line;
+      NSTextContainer *owner = [self textContainerForGlyphAtIndex:g
+        effectiveRange:NULL withoutAdditionalLayout:YES];
+      NSRect rect = [self lineFragmentRectForGlyphAtIndex:g
+        effectiveRange:&line withoutAdditionalLayout:YES];
+      if (owner == container && NSIntersectsRect(rect, bounds))
+        {
+          if (first == NSNotFound) first = line.location;
+          last = NSMaxRange(line);
+        }
+      if (!line.length) break;
+      g = NSMaxRange(line);
+    }
+  return first == NSNotFound ? NSMakeRange(0, 0)
+    : NSMakeRange(first, last - first);
+}
+
+- (NSRange)glyphRangeForBoundingRect:(NSRect)bounds
+                   inTextContainer:(NSTextContainer *)container
+{
+  if (!beanHasTables)
+    return [super glyphRangeForBoundingRect:bounds inTextContainer:container];
+  NSRange all = [self glyphRangeForTextContainer:container];
+  NSUInteger g = all.location, first = NSNotFound, last = 0;
+  while (g < NSMaxRange(all))
+    {
+      NSRange line;
+      NSRect rect = [self lineFragmentRectForGlyphAtIndex:g
+        effectiveRange:&line];
+      if (NSIntersectsRect(rect, bounds))
+        {
+          if (first == NSNotFound) first = line.location;
+          last = NSMaxRange(line);
+        }
+      g = NSMaxRange(line);
+    }
+  return first == NSNotFound ? NSMakeRange(all.location, 0)
+    : NSMakeRange(first, last - first);
+}
+
+- (NSUInteger)glyphIndexForPoint:(NSPoint)point
+                 inTextContainer:(NSTextContainer *)container
+  fractionOfDistanceThroughGlyph:(CGFloat *)fraction
+{
+  if (!beanHasTables)
+    return [super glyphIndexForPoint:point inTextContainer:container
+      fractionOfDistanceThroughGlyph:fraction];
+  NSRange all = [self glyphRangeForTextContainer:container];
+  NSUInteger g = all.location;
+  while (g < NSMaxRange(all))
+    {
+      NSRange line;
+      NSRect rect = [self lineFragmentRectForGlyphAtIndex:g
+        effectiveRange:&line];
+      NSUInteger c = [self characterIndexForGlyphAtIndex:g];
+      if ([[self textStorage] attribute:BeanTableCellsAttribute atIndex:c
+          effectiveRange:NULL] && NSPointInRect(point, rect))
+        {
+          NSUInteger k;
+          CGFloat x = point.x - rect.origin.x;
+          for (k = line.location; k < NSMaxRange(line); k++)
+            {
+              CGFloat start = [self locationForGlyphAtIndex:k].x;
+              CGFloat end = k + 1 < NSMaxRange(line)
+                ? [self locationForGlyphAtIndex:k + 1].x
+                : NSMaxX([self lineFragmentUsedRectForGlyphAtIndex:k
+                    effectiveRange:NULL]) - rect.origin.x;
+              if (x < end || k + 1 == NSMaxRange(line))
+                {
+                  if (fraction) *fraction = end > start
+                    ? MAX(0, MIN(1, (x - start) / (end - start))) : 0;
+                  return k;
+                }
+            }
+        }
+      g = NSMaxRange(line);
+    }
+  return [super glyphIndexForPoint:point inTextContainer:container
+    fractionOfDistanceThroughGlyph:fraction];
+}
+
+- (void)textStorage:(NSTextStorage *)storage edited:(unsigned int)mask
+              range:(NSRange)range changeInLength:(int)delta
+   invalidatedRange:(NSRange)invalidated
+{
+  /* A cell edit can change every column's row height. Reflow from the start
+     so GNUstep cannot reuse a fragment from the middle of the old row. */
+  BOOL hadTables = beanHasTables;
+  beanHasTables = BeanHasTables(storage);
+  [super textStorage:storage edited:mask range:range changeInLength:delta
+    invalidatedRange:hadTables || beanHasTables
+      ? NSMakeRange(0, [storage length]) : invalidated];
+}
+#endif
 
 - (void)drawGlyphsForGlyphRange:(NSRange)glyphRange atPoint:(NSPoint)containerOrigin
 {

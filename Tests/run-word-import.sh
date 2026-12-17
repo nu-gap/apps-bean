@@ -11,3 +11,6 @@ clang $(gnustep-config --objc-flags) -I. Tests/WordImport.m \
   -o "$bean_test_dir/Bean.app/Bean" $(gnustep-config --gui-libs) \
   $(pkg-config --libs wv-1.0 libarchive libxml-2.0)
 xvfb-run -a "$bean_test_dir/Bean.app/Bean" "$bean_test_dir/large" "$@"
+if [ "${2-}" != "--open-only" ]; then
+  python3 Tests/check-word-output.py
+fi

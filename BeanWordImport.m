@@ -1,5 +1,6 @@
 /* Part of Bean; licensed under the GNU GPL, version 2 or later. */
 #import "BeanWordImport.h"
+#import "BeanTableLayout.h"
 #include <archive.h>
 #include <archive_entry.h>
 #include <libxml/parser.h>
@@ -293,6 +294,9 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
           [self style:Value(pr, "pStyle") attributes:attrs depth:0];
           [self paragraphProperties:pr attributes:attrs];
           [self runProperties:Child(pr, "rPr") attributes:attrs];
+          if (On(Child(pr, "pageBreakBefore")) && [text length] > 0
+              && [[text string] characterAtIndex:[text length]-1] != '\f')
+            Append(text, @"\f", attrs);
           xmlNode *np = Child(pr, "numPr");
           NSString *num = Value(np, "numId"), *level = Value(np, "ilvl");
           if (num && ![num isEqual:@"0"])
@@ -312,22 +316,97 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
         }
       else if (Named(node, "tbl"))
         {
-          xmlNode *row, *cell;
+          xmlNode *row, *cell, *column;
+          NSMutableArray *grid = [NSMutableArray array];
+          CGFloat total = 0;
+          xmlNode *gridNode = Child(node, "tblGrid");
+          for (column = gridNode ? gridNode->children : NULL;
+               column; column = column->next)
+            if (Named(column, "gridCol"))
+              {
+                CGFloat width = MAX(12, MIN(20000,
+                  [Prop(column, "w") doubleValue] / 20));
+                [grid addObject:[NSNumber numberWithDouble:width]];
+                total += width;
+              }
+          if (![grid count])
+            {
+              xmlNode *firstRow = Child(node, "tr");
+              for (cell = firstRow ? firstRow->children : NULL;
+                   cell; cell = cell->next)
+                if (Named(cell, "tc"))
+                  [grid addObject:[NSNumber numberWithDouble:100]];
+              total = 100 * [grid count];
+            }
+          NSString *identifier = [[NSProcessInfo processInfo] globallyUniqueString];
+          xmlNode *tableBorders = Child(Child(node, "tblPr"), "tblBorders");
+          NSInteger rowIndex = 0;
+          NSInteger rowCount = 0;
+          for (row = node->children; row; row = row->next)
+            if (Named(row, "tr")) rowCount++;
           for (row = node->children; row; row = row->next)
             if (Named(row, "tr"))
               {
-                BOOL first = YES;
+                NSUInteger col = 0;
+                CGFloat x = 0;
                 for (cell = row->children; cell; cell = cell->next)
                   if (Named(cell, "tc"))
                     {
-                      if (!first) Append(text, @"\t", base);
+                      xmlNode *pr = Child(cell, "tcPr");
+                      NSUInteger span = MAX(1, [Value(pr, "gridSpan") intValue]);
+                      CGFloat width = 0;
+                      NSUInteger k;
+                      for (k = col; k < col + span && k < [grid count]; k++)
+                        width += [[grid objectAtIndex:k] doubleValue];
+                      if (width <= 0) width = 100;
+                      NSMutableDictionary *info = [NSMutableDictionary
+                        dictionaryWithObjectsAndKeys:identifier, @"id",
+                        [NSNumber numberWithInteger:rowIndex], @"row",
+                        [NSNumber numberWithDouble:x], @"x",
+                        [NSNumber numberWithDouble:width], @"width",
+                        [NSNumber numberWithDouble:total], @"total", nil];
+                      NSString *fill = Prop(Child(pr, "shd"), "fill");
+                      if (HexColor(fill)) [info setObject:fill forKey:@"fill"];
+                      NSMutableArray *borders = [NSMutableArray array];
+                      const char *names[] = {"left", "right", "top", "bottom"};
+                      for (k = 0; k < 4; k++)
+                        {
+                          xmlNode *border = Child(Child(pr, "tcBorders"), names[k]);
+                          if (!border)
+                            {
+                              BOOL outside = (k == 0 && col == 0)
+                                || (k == 1 && col + span >= [grid count])
+                                || (k == 2 && rowIndex == 0)
+                                || (k == 3 && rowIndex == rowCount - 1);
+                              border = Child(tableBorders, outside ? names[k]
+                                : (k < 2 ? "insideV" : "insideH"));
+                            }
+                          NSString *kind = Prop(border, "val");
+                          CGFloat size = border && ![kind isEqual:@"nil"]
+                            && ![kind isEqual:@"none"]
+                            ? MAX(.5, [Prop(border, "sz") doubleValue] / 8) : 0;
+                          NSString *color = Prop(border, "color");
+                          [borders addObject:[NSDictionary
+                            dictionaryWithObjectsAndKeys:
+                            [NSNumber numberWithDouble:size], @"width",
+                            HexColor(color) ? color : @"000000", @"color", nil]];
+                        }
+                      [info setObject:borders forKey:@"borders"];
+                      NSMutableDictionary *attrs = [NSMutableDictionary
+                        dictionaryWithDictionary:base];
+                      NSArray *parent = [base objectForKey:BeanTableCellsAttribute];
+                      NSMutableArray *stack = parent
+                        ? [NSMutableArray arrayWithArray:parent]
+                        : [NSMutableArray array];
+                      [stack addObject:info];
+                      [attrs setObject:stack forKey:BeanTableCellsAttribute];
                       NSUInteger start = [text length];
-                      [self blocks:cell->children attributes:base];
-                      if ([text length] > start && [[text string] characterAtIndex:[text length]-1] == '\n')
-                        [text deleteCharactersInRange:NSMakeRange([text length]-1, 1)];
-                      first = NO;
+                      [self blocks:cell->children attributes:attrs];
+                      if ([text length] == start) Append(text, @"\n", attrs);
+                      col += span;
+                      x += width;
                     }
-                Append(text, @"\n", base);
+                rowIndex++;
               }
         }
       else if (Named(node, "sectPr"))
