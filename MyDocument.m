@@ -82,6 +82,7 @@ static NSString *RTFDDoc = @"Rich Text with Graphics Document (.rtfd)";
 static NSString *BeanDoc = @"Bean Document (.bean)";
 static NSString *WebArchiveDoc = @"Web Archive (.webarchive)";
 static NSString *RTFDoc = @"Rich Text Format (.rtf)";
+static NSString *DOCXDoc = @"Word Document (.docx)";
 static NSString *DOCDoc = @"Word 97 (.doc)";
 static NSString *XMLDoc = @"Word 2003 XML (.xml)";
 static NSString *HTMLDoc = @"Web Page (.html)";
@@ -109,6 +110,7 @@ const OSType kMyAppCreatorCode = 'bEAN';
 
 #ifdef GNUSTEP
 #import "BeanSafety.h"
+#import "BeanWordImport.h"
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -128,12 +130,13 @@ const OSType kMyAppCreatorCode = 'bEAN';
 + (NSArray *)readableTypes
 {
   return [NSArray arrayWithObjects:RTFDDoc, BeanDoc, RTFDoc, TXTDoc,
-    TXTwExtDoc, HTMLDoc, nil];
+    TXTwExtDoc, HTMLDoc, DOCDoc, DOCXDoc, nil];
 }
 
 + (NSArray *)writableTypes
 {
-  return [self readableTypes];
+  return [NSArray arrayWithObjects:RTFDDoc, BeanDoc, RTFDoc, TXTDoc,
+    TXTwExtDoc, HTMLDoc, nil];
 }
 
 - (BOOL)writeSafelyToURL:(NSURL *)url ofType:(NSString *)type
@@ -558,6 +561,20 @@ const OSType kMyAppCreatorCode = 'bEAN';
 		NSDictionary *theFileAttrs = [fm fileAttributesAtPath:[self fileName] traverseLink:YES];
 		if ([self fileName])
 		{
+      // Imported Word files become editable native documents; Save cannot
+      // replace the source with a different format, including during autosave.
+      if ([[self currentFileType] isEqual:DOCDoc] || [[self currentFileType] isEqual:DOCXDoc])
+        {
+          [[NSDocumentController sharedDocumentController] noteNewRecentDocumentURL:[self fileURL]];
+          [self setOriginalFileName:[self fileName]];
+          [self setFileName:nil];
+          [self setFileType:RTFDDoc];
+          [self setCurrentFileType:RTFDDoc];
+          [self setLossy:NO];
+          [self setIsDocumentSaved:NO];
+          [self setFileModDate:nil];
+        }
+      else
 			//	if file is locked, open an 'Untitled' doc with the contents of the original, that is, treat is as a 'template'
 			if ([[theFileAttrs objectForKey:NSFileImmutable] boolValue] == YES || [self isStationaryPad:[self fileName]])
 			{
@@ -976,11 +993,65 @@ NSString *universalTypeForFile(NSString *filename)
 
 // ******************* Read fileWrapper ********************
 
+#ifdef GNUSTEP
+- (BOOL)readFromURL:(NSURL *)url ofType:(NSString *)type
+             error:(NSError **)error
+{
+  if ([url isFileURL]
+      && ([type isEqual:DOCDoc] || [type isEqual:DOCXDoc]))
+    {
+      /* GNUstep's legacy file wrapper can contain nil data after a failed
+         read. Read explicitly so permissions and I/O errors reach the UI. */
+      NSData *data = [NSData dataWithContentsOfURL:url options:0 error:error];
+      NSFileWrapper *wrapper;
+
+      if (data == nil)
+        return NO;
+      wrapper = AUTORELEASE([[NSFileWrapper alloc]
+        initRegularFileWithContents:data]);
+      return [self readFromFileWrapper:wrapper ofType:type error:error];
+    }
+  return [super readFromURL:url ofType:type error:error];
+}
+
+#endif
+
 //	this method reads in the data for ALL filetypes readable by Bean
 - (BOOL)readFromFileWrapper:(NSFileWrapper *)fileWrapper 
 			ofType:(NSString *)typeName
 			error:(NSError **)outError
 {
+  if ([typeName isEqualToString:DOCDoc] || [typeName isEqualToString:DOCXDoc])
+    {
+      if (![fileWrapper isRegularFile])
+        {
+          if (outError) *outError = [NSError errorWithDomain:NSCocoaErrorDomain
+            code:NSFileReadCorruptFileError userInfo:nil];
+          return NO;
+        }
+      NSDictionary *attributes = nil;
+      NSAttributedString *imported = nil;
+#ifdef GNUSTEP
+      imported = BeanImportWord([fileWrapper regularFileContents],
+        [typeName isEqualToString:DOCXDoc], &attributes, outError);
+#else
+      NSData *wordData = [fileWrapper regularFileContents];
+      if ([typeName isEqual:DOCDoc] && [wordData length] >= 5 && !memcmp([wordData bytes], "{\\rtf", 5))
+        imported = [[[NSAttributedString alloc] initWithRTF:wordData documentAttributes:&attributes] autorelease];
+      else imported = [[[NSAttributedString alloc] initWithData:wordData
+        options:[NSDictionary dictionaryWithObject:([typeName isEqualToString:DOCXDoc]
+          ? @"NSOfficeOpenXML" : NSDocFormatTextDocumentType) forKey:NSDocumentTypeDocumentAttribute]
+        documentAttributes:&attributes error:outError] autorelease];
+#endif
+      if (!imported) return NO;
+      [self closeTheTransientDocument];
+      [loadedText release];
+      loadedText = [imported retain];
+      [self updateDocumentAttributes:attributes];
+      [self setCurrentFileType:typeName];
+      return YES;
+    }
+
 	//	note: RTFD is Bean's native format; .Bean format files are just RTFD with a '.bean' extension
 	
 	//	examine file's UTI

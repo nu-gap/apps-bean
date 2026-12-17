@@ -9,12 +9,12 @@ endif
 include $(GNUSTEP_MAKEFILES)/common.make
 
 APP_NAME = Bean
-Bean_OBJC_FILES = BeanSafety.m main.m MyDocument.m PageView.m JHScrollView.m \
+Bean_OBJC_FILES = BeanWordImport.m BeanSafety.m main.m MyDocument.m PageView.m JHScrollView.m \
     InspectorController.m PrefWindowController.m JHLayoutManager.m \
     KBWordCountingTextStorage.m ServicesObject.m Controller.m \
     EncodeRTFwithPictures.m NSCursorExtensions.m JHScroller.m \
     JHDocumentController.m
-Bean_RESOURCE_FILES = defaults.plist $(wildcard *.icns) \
+Bean_RESOURCE_FILES = defaults.plist icn-beanapp.png $(wildcard *.icns) \
     $(filter-out TBUndoItemImage original.tiff,$(wildcard *.tiff)) \
     $(wildcard *.tif)
 # Copy the complete localization directory, preserving nib directories and help.
@@ -23,9 +23,17 @@ Bean_LOCALIZED_RESOURCE_FILES = MainMenu.nib MyDocument.nib MarginSheet.nib \
     LinkSheet.nib Inspector.nib Localizable.strings InfoPlist.strings \
     ServicesMenu.strings Credits.rtf
 Bean_MAIN_MODEL_FILE = MainMenu.nib
-Bean_APPLICATION_ICON = icn-beanapp.icns
+# Use the full-color artwork without ICNS representation selection.
+Bean_APPLICATION_ICON = icn-beanapp.png
 # BeanInfo.plist is the GNUstep format list; Info.plist remains the Cocoa
 # project input. Keep shared application metadata in both files consistent.
+
+# Word import links small parsers directly; no LibreOffice or subprocess is used.
+ifeq ($(shell pkg-config --exists wv-1.0 libarchive libxml-2.0 && echo yes),)
+$(error Word import requires libwv-dev, libarchive-dev and libxml2-dev)
+endif
+Bean_OBJCFLAGS += $(shell pkg-config --cflags wv-1.0 libarchive libxml-2.0)
+Bean_GUI_LIBS += $(shell pkg-config --libs wv-1.0 libarchive libxml-2.0)
 
 include $(GNUSTEP_MAKEFILES)/application.make
 

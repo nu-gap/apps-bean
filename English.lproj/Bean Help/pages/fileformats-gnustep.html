@@ -24,8 +24,26 @@ Formatting, images and page settings are not saved.</td></tr>
 <tr><td>PDF export</td><td>Printed pages for sharing, not further editing
 in Bean. Save the editable source separately.</td></tr>
 </table>
-<p>Word DOC, WordML, WebArchive, DOCX and ODT are not supported document
-formats in this GNUstep build. They are not offered as save formats.</p>
+<h2>Importing Microsoft Word documents</h2>
+<p>Choose File &gt; Open to import <strong>.doc</strong> (Word 97–2003)
+or <strong>.docx</strong> documents. No LibreOffice installation is needed.
+The imported document opens as an untitled, editable copy. Save it as RTFD
+or Bean to preserve inline images. Saving the copy does not overwrite the
+original Word file; Word formats are not offered as save formats.</p>
+<p>Import includes body text, Unicode, common font and paragraph formatting,
+links, basic lists, inline PNG/JPEG images, and page size and margins.
+DOCX can also use image formats supported by the system. RTF files with a
+.doc extension are recognized. Table contents become text separated by tabs;
+list markers become editable text rather than automatically numbered lists.</p>
+<p>Bean does not reproduce Word's full page layout. Headers, footers,
+footnotes, comments, revision history, advanced numbering, columns, and
+section-specific layouts are not preserved. Floating images become inline
+images. Unsupported embedded objects or missing images may prevent import
+rather than silently discard them. Keep the original for full-fidelity use
+in Word. Password-protected files must first be saved as unencrypted copies.
+There is no fixed 64 MB import limit; large documents require sufficient
+available memory.</p>
+<p>WordML, WebArchive and ODT remain unsupported in this GNUstep build.</p>
 <h2>Automatic recovery</h2>
 <p>Bean writes a private recovery copy every 30 seconds while a document
 has unsaved changes, including new drafts that have never been named.

@@ -36,8 +36,8 @@ td.td1 {background-color: #c2dff8; border-style: solid; border-width: 2.0px 2.0p
 <p class="p3"><b>RTF Format</b></p>
 <p class="p4">Rich Text format allows formatted text, but cannot save graphics or attachments (use RTFD format if graphics are necessary). RTF files can be opened by most word processors.</p>
 <p class="p5"><b></b><br></p>
-<p class="p3"><b>Word 97 Format (.doc)</b></p>
-<p class="p4">Bean uses Apple's conversion services to open and save Microsoft Word 97 format files. With this format in Bean, <b>document-level formatting (page size, margins) and graphics are neither read-in nor saved.</b> Bean will warn you about this before overwriting a file originally created in Word, so that information is not lost. Please bear in mind that while Bean reads and saves formatted text in the Word 97 format well, its compatibility with other aspects of the format is either less-than-perfect (example: tables) or non-existent (example: footnotes).</p>
+<p class="p3"><b>Word documents (.doc and .docx)</b></p>
+<p class="p4">Bean imports Word documents as editable copies. Save the imported copy as RTFD or Bean; the original Word document is preserved. Word-specific features such as headers, footnotes, tables and advanced page layout may not be preserved. The macOS build uses Apple's conversion services. For GNUstep import support and limitations, see <a href="fileformats-gnustep.html">GNUstep file formats</a>.</p>
 <p class="p5"><b></b><br></p>
 <p class="p3"><b>Word 2003 XML Format (.xml)</b></p>
 <p class="p4">Microsoft Word 2003 XML Format (WordML) behaves similarly to Word format, except that document-level formatting <b>is</b> read-in and saved (although graphics are not). Users of versions of Microsoft Word previous to Word 2003 may not be able to open this format.</p>

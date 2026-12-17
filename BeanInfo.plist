@@ -145,6 +145,22 @@
 			<key>NSPersistentStoreTypeKey</key>
 			<string>Binary</string>
 		</dict>
+		<dict>
+            <key>CFBundleTypeExtensions</key><array><string>doc</string><string>DOC</string></array>
+            <key>CFBundleTypeName</key><string>Word 97 (.doc)</string>
+            <key>CFBundleTypeMIMETypes</key><array><string>application/msword</string></array>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>CFBundleTypeIconFile</key><string>icn-doc-new.icns</string>
+            <key>NSDocumentClass</key><string>MyDocument</string>
+        </dict>
+		<dict>
+            <key>CFBundleTypeExtensions</key><array><string>docx</string><string>DOCX</string></array>
+            <key>CFBundleTypeName</key><string>Word Document (.docx)</string>
+            <key>CFBundleTypeMIMETypes</key><array><string>application/vnd.openxmlformats-officedocument.wordprocessingml.document</string></array>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>CFBundleTypeIconFile</key><string>icn-doc-new.icns</string>
+            <key>NSDocumentClass</key><string>MyDocument</string>
+        </dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>Bean</string>
@@ -153,7 +169,7 @@
 	<key>CFBundleHelpBookName</key>
 	<string>Bean Help</string>
 	<key>CFBundleIconFile</key>
-	<string>icn-beanapp</string>
+	<string>icn-beanapp.png</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.SevenYearsDreaming.Bean</string>
 	<key>CFBundleInfoDictionaryVersion</key>

@@ -77,6 +77,16 @@ static JHDocumentController *sharedInstance = nil;
 	else { return [super defaultType]; }
 }	
 
+// GNUstep matches registered extensions literally. Word imports should also
+// recognize mixed-case extensions supplied by other platforms.
+- (NSString *)typeFromFileExtension:(NSString *)extension
+{
+  NSString *lower = [extension lowercaseString];
+  if ([lower isEqual:@"doc"] || [lower isEqual:@"docx"])
+    return [super typeFromFileExtension:lower];
+  return [super typeFromFileExtension:extension];
+}
+
 //	changes smart quotes style for all documents
 -(IBAction)setSmartQuotesStyleInAllDocuments:(id)sender
 {

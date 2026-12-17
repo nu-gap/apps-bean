@@ -43,7 +43,7 @@ info_test_dir=$(mktemp -d)
 cp -R Bean.app "$info_test_dir/"
 clang $(gnustep-config --objc-flags) -I. Tests/InfoSheet.m \
   $(find obj/Bean.obj -name '*.o' ! -name main.m.o) \
-  -o "$info_test_dir/Bean.app/Bean" $(gnustep-config --gui-libs) -lX11
+  -o "$info_test_dir/Bean.app/Bean" $(gnustep-config --gui-libs) $(pkg-config --libs wv-1.0 libarchive libxml-2.0) -lX11
 xvfb-run -a sh -c '
   wmaker --no-dock --no-clip --no-autolaunch --dont-restore --static &
   wm_pid=$!
@@ -72,7 +72,8 @@ roundtrip_dir=$(mktemp -d)
 cp -R Bean.app "$roundtrip_dir/"
 clang $(gnustep-config --objc-flags) -I. Tests/DocumentRoundTrip.m \
   $(find obj/Bean.obj -name '*.o' ! -name main.m.o) \
-  -o "$roundtrip_dir/Bean.app/Bean" $(gnustep-config --gui-libs)
+  -o "$roundtrip_dir/Bean.app/Bean" $(gnustep-config --gui-libs) \
+  $(pkg-config --libs wv-1.0 libarchive libxml-2.0)
 xvfb-run -a "$roundtrip_dir/Bean.app/Bean"
 ```
 
@@ -128,3 +129,61 @@ run passed. An earlier reliability-suite run also terminated with a
 segmentation fault before this final implementation. No root cause has
 been established, so the intermittent crash remains an open reliability
 issue; successful reruns do not establish that it is fixed.
+
+## Word import (GNUstep)
+
+Install the development packages `libwv-dev`, `libarchive-dev`, and
+`libxml2-dev`, then run `Tests/run-word-import.sh`. The application links
+these libraries directly. Neither building Bean nor running the tests requires
+LibreOffice, an external conversion executable, or network access.
+
+The tests cover DOC and DOCX Unicode text (including supplementary characters),
+formatting, links, bullets, table text, images, margins, uppercase/mixed-case
+extensions, filenames with spaces and Unicode, editor initialization, edits,
+and RTFD save/reopen with source-byte preservation. Invalid/truncated files,
+malformed XML, external entities, missing images, empty documents, and RTF
+with a DOC extension are also exercised. The test process empties its `PATH`
+before importing to guard against accidental reliance on conversion tools.
+
+The runner also uses Python 3 to generate temporary fixtures above the former
+64 MiB limit: a compressed DOCX with over 64 MiB of expanded contents, a DOCX
+whose document XML and file size both exceed 64 MiB, and a binary DOC with
+over 64 MiB of storage. Each must preserve its text, formatting, links,
+images, and margins on import. Large fixtures are removed after the test.
+
+Permission-denied and missing DOC/DOCX files must report filesystem errors,
+distinct from a genuinely empty file. Run the suite as a normal user so the
+permission checks are meaningful. An optional DOCX path also tests opening
+that document in the editor without modifying its contents:
+
+```sh
+Tests/run-word-import.sh /path/to/document.docx
+```
+
+The window-lifecycle regression first opens a blank document, then opens the
+DOCX through the document controller, drains the opening autorelease pool,
+and processes window events before closing it. It also checks the keywords
+token field remains usable. For ten repeated open/close cycles of one file:
+
+```sh
+Tests/run-word-import.sh /path/to/document.docx --open-only
+```
+
+The document nib archives its keywords control directly as `NSTokenField`
+with an `NSTokenFieldCell`. Its former `NSClassSwapper` entry triggered a
+double release in GNUstep's cell-replacement delegate during nib loading,
+causing intermittent crashes even before document text was read. Direct
+archiving preserves the control's type and connections without that swap.
+
+`Fixtures/Word/rich.doc` was independently exported from `rich.docx` using
+LibreOffice 25.2's Word 97 writer solely to produce a binary test input. It is
+checked in; LibreOffice is **not** used by the importer or test runner.
+`make-word-fixtures.py` regenerates the DOCX/RTF/invalid fixtures with Python's
+standard library. See the application's GNUstep file-format help for fidelity
+limits. macOS uses AppKit's Word importers and was not tested on this host.
+
+The Word suite passes. The broader reliability suite currently fails its
+existing paragraph-fidelity check; the same check fails in an isolated build
+of the unchanged baseline. A baseline full-suite run also reproduced the
+previously documented intermittent segmentation fault. These are not fixed by
+Word import support.
