@@ -8,8 +8,8 @@ and ruler changes, and preservation of the buttons' vertical positions.
 GNUstep (requires a GUI backend and Xvfb):
 
 ```sh
-clang $(gnustep-config --objc-flags) -I. \
-  Tests/PageButtonResize.m JHScrollView.m \
+clang $(gnustep-config --objc-flags) -ISources \
+  Tests/PageButtonResize.m Sources/JHScrollView.m \
   -o /tmp/bean-page-button-test $(gnustep-config --gui-libs)
 xvfb-run -a /tmp/bean-page-button-test
 ```
@@ -17,7 +17,7 @@ xvfb-run -a /tmp/bean-page-button-test
 macOS (run in a graphical login session):
 
 ```sh
-clang -fno-objc-arc -I. Tests/PageButtonResize.m JHScrollView.m \
+clang -fno-objc-arc -ISources Tests/PageButtonResize.m Sources/JHScrollView.m \
   -framework Cocoa -o /tmp/bean-page-button-test
 /tmp/bean-page-button-test
 ```
@@ -41,8 +41,8 @@ Run from the repository root:
 make
 info_test_dir=$(mktemp -d)
 cp -R Bean.app "$info_test_dir/"
-clang $(gnustep-config --objc-flags) -I. Tests/InfoSheet.m \
-  $(find obj/Bean.obj -name '*.o' ! -name main.m.o) \
+clang $(gnustep-config --objc-flags) -ISources Tests/InfoSheet.m \
+  $(find obj/Bean.obj/Sources -name '*.o' ! -name main.m.o) \
   -o "$info_test_dir/Bean.app/Bean" $(gnustep-config --gui-libs) $(pkg-config --libs wv-1.0 libarchive libxml-2.0) -lX11
 xvfb-run -a sh -c '
   wmaker --no-dock --no-clip --no-autolaunch --dont-restore --static &
@@ -70,8 +70,8 @@ indents relative to the right margin. Its library regression is
 make
 roundtrip_dir=$(mktemp -d)
 cp -R Bean.app "$roundtrip_dir/"
-clang $(gnustep-config --objc-flags) -I. Tests/DocumentRoundTrip.m \
-  $(find obj/Bean.obj -name '*.o' ! -name main.m.o) \
+clang $(gnustep-config --objc-flags) -ISources Tests/DocumentRoundTrip.m \
+  $(find obj/Bean.obj/Sources -name '*.o' ! -name main.m.o) \
   -o "$roundtrip_dir/Bean.app/Bean" $(gnustep-config --gui-libs) \
   $(pkg-config --libs wv-1.0 libarchive libxml-2.0)
 xvfb-run -a "$roundtrip_dir/Bean.app/Bean"

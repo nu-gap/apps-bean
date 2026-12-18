@@ -135,7 +135,7 @@
 		E99A321B0C38A5A2000B2784 /* BIbeam.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = BIbeam.tiff; sourceTree = "<group>"; };
 		E99A33E90C39410D000B2784 /* NSCursorExtensions.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = NSCursorExtensions.h; sourceTree = "<group>"; };
 		E99A33EA0C39410D000B2784 /* NSCursorExtensions.m */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.objc; path = NSCursorExtensions.m; sourceTree = "<group>"; };
-		E9A377720C602BB700A7E376 /* English */ = {isa = PBXFileReference; lastKnownFileType = text.rtf; name = English; path = English.lproj/Credits.rtf; sourceTree = SOURCE_ROOT; };
+		E9A377720C602BB700A7E376 /* English */ = {isa = PBXFileReference; lastKnownFileType = text.rtf; name = English; path = Resources/English.lproj/Credits.rtf; sourceTree = SOURCE_ROOT; };
 		E9BA31C60B2132DD00488297 /* PrefWindowController.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = PrefWindowController.h; sourceTree = "<group>"; };
 		E9BA31C70B2132DE00488297 /* PrefWindowController.m */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.objc; path = PrefWindowController.m; sourceTree = "<group>"; };
 		E9BB941A0ACFAC6400949713 /* defaults.plist */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = text.plist; path = defaults.plist; sourceTree = "<group>"; };
@@ -143,9 +143,9 @@
 		E9BC645A0C072920009427C9 /* ServicesObject.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = ServicesObject.h; sourceTree = "<group>"; };
 		E9BC64640C075754009427C9 /* English */ = {isa = PBXFileReference; fileEncoding = 10; lastKnownFileType = text.plist.strings; name = English; path = English.lproj/ServicesMenu.strings; sourceTree = "<group>"; };
 		E9C331A90BC9C19E0072E10F /* KBWordCountingTextStorage.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = KBWordCountingTextStorage.h; sourceTree = "<group>"; };
-		E9C471BF0C63116B00C0C051 /* InfoPlist.strings */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = English.lproj/InfoPlist.strings; sourceTree = SOURCE_ROOT; };
+		E9C471BF0C63116B00C0C051 /* InfoPlist.strings */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = Resources/English.lproj/InfoPlist.strings; sourceTree = SOURCE_ROOT; };
 		E9C88E4A0BA59EE3009F6FE7 /* icn-beanapp.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "icn-beanapp.icns"; sourceTree = "<group>"; };
-		E9CC3C440B6C761300D6AF6E /* English */ = {isa = PBXFileReference; lastKnownFileType = folder; name = English; path = "English.lproj/Bean Help"; sourceTree = SOURCE_ROOT; };
+		E9CC3C440B6C761300D6AF6E /* English */ = {isa = PBXFileReference; lastKnownFileType = folder; name = English; path = "Resources/English.lproj/Bean Help"; sourceTree = SOURCE_ROOT; };
 		E9CF654B0B4789DB0057B724 /* TBAltColorsItemImage.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = TBAltColorsItemImage.tiff; sourceTree = "<group>"; };
 		E9D4EC9C0C571D81000089DE /* TBRulerItemImage.tiff */ = {isa = PBXFileReference; lastKnownFileType = image.tiff; path = TBRulerItemImage.tiff; sourceTree = "<group>"; };
 		E9D598330AEB24BC002ECEF7 /* English */ = {isa = PBXFileReference; lastKnownFileType = wrapper.nib; name = English; path = English.lproj/LinkSheet.nib; sourceTree = "<group>"; };
@@ -246,6 +246,7 @@
 				E9BC64580C0728B5009427C9 /* ServicesObject.m */,
 			);
 			name = Classes;
+			path = Sources;
 			sourceTree = "<group>";
 		};
 		2A37F4AFFDCFA73011CA2CEA /* Other Sources */ = {
@@ -255,6 +256,7 @@
 				2A37F4B0FDCFA73011CA2CEA /* main.m */,
 			);
 			name = "Other Sources";
+			path = Sources;
 			sourceTree = "<group>";
 		};
 		2A37F4B8FDCFA73011CA2CEA /* Resources */ = {
@@ -266,6 +268,7 @@
 				E9E979760C07F1BB00F67FDE /* Graphics */,
 			);
 			name = Resources;
+			path = Resources;
 			sourceTree = "<group>";
 		};
 		2A37F4C3FDCFA73011CA2CEA /* Frameworks */ = {
@@ -560,7 +563,7 @@
 				COPY_PHASE_STRIP = NO;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_OPTIMIZATION_LEVEL = 0;
-				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_FILE = Resources/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";
 				PRODUCT_NAME = Bean;
 				WRAPPER_EXTENSION = app;
@@ -572,7 +575,7 @@
 			buildSettings = {
 				ARCHS = "$(ARCHS_STANDARD)";
 				GCC_GENERATE_DEBUGGING_SYMBOLS = NO;
-				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_FILE = Resources/Info.plist;
 				INSTALL_PATH = "$(HOME)/Applications";
 				PRODUCT_NAME = Bean;
 				WRAPPER_EXTENSION = app;

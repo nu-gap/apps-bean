@@ -1,4 +1,4 @@
-<img src="icn-beanapp.png" alt="" width="88" align="right">
+<img src="Resources/icn-beanapp.png" alt="" width="88" align="right">
 
 # Bean for GNUstep
 
@@ -167,7 +167,7 @@ Leave enough space in the top and bottom margins. Page numbers and totals
 remain live fields in DOCX. Heading numbers and contents entries export as
 editable text. Refresh them in Bean when the document changes.
 
-See the bundled [GNUstep file format and recovery guide](English.lproj/Bean%20Help/pages/fileformats-gnustep.html)
+See the bundled [GNUstep file format and recovery guide](Resources/English.lproj/Bean%20Help/pages/fileformats-gnustep.html)
 for more examples and compatibility details.
 
 ## Saving and recovery
@@ -194,6 +194,13 @@ Edits since the previous snapshot can still be lost. For a named document,
 | Spelling misses obvious errors | Install a GNUstep spelling service built with Aspell support and a dictionary, then select its language in the spelling panel. The fallback service cannot check words. |
 
 ## Development and testing
+
+- [Sources](Sources/) contains the application’s Objective-C implementations,
+  headers, and prefix header.
+- [Resources](Resources/) contains artwork, defaults, the Cocoa property list,
+  and the localized interface and help files in `English.lproj`.
+- [Tests](Tests/) contains regression tests and document fixtures.
+- [Scripts](Scripts/) contains release tools and their tests.
 
 Run the following from the repository root. The release tests use Python 3,
 Git, Bash, and `sha256sum` in temporary repositories. They simulate GitHub
@@ -235,5 +242,5 @@ to the GNUstep port. The [import history](NU-GAP-IMPORT.md) records the
 project's origins in the GNUstep Application Project (GAP).
 
 Bean is free software distributed under the [GNU General Public License,
-version 2](English.lproj/Bean%20Help/pages/GNU-GPL.html) or any later version.
+version 2](Resources/English.lproj/Bean%20Help/pages/GNU-GPL.html) or any later version.
 See the individual source files for copyright and license notices.
