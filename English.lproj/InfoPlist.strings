@@ -1,5 +1,5 @@
 /* Copyright for about box */
-NSHumanReadableCopyright = "\U00A9 2007 James Hoover";
+NSHumanReadableCopyright = "\U00A9 2007 James Hoover, 2026 Gregory Casamento";
 
 /* This is for the localized "short" name in the app menu bar */
 CFBundleName = "Bean";
