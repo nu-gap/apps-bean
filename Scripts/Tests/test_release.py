@@ -212,6 +212,13 @@ if sys.argv[2] == 'view':
         result = self.run_release('--publish', *args, env=self.fake_gh(ready))
         return result, self.gh_calls()
 
+    def test_missing_draft_explains_recovery_without_publishing(self):
+        result, calls = self.fake_publish('missing')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('https://github.com/nu-gap/apps-bean/actions', result.stderr)
+        self.assertIn('release_tag=' + TAG, result.stderr)
+        self.assertEqual(len(calls), 1)
+
     def test_publish_completed_draft(self):
         result, calls = self.fake_publish('true')
         self.assertEqual(result.returncode, 0, result.stderr)

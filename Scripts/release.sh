@@ -72,8 +72,15 @@ if [ "$publish" = true ]; then
     repository=${repository%.git}
     archive="bean-$version.tar.gz"
     # A draft may exist while CI is uploading: require both nonempty assets.
-    ready=$(gh release view "$tag" --repo "$repository" --json isDraft,assets \
-        --jq ".isDraft and (any(.assets[]; .name == \"$archive\" and .size > 0)) and (any(.assets[]; .name == \"$archive.sha256\" and .size > 0))")
+    if ! ready=$(gh release view "$tag" --repo "$repository" --json isDraft,assets \
+        --jq ".isDraft and (any(.assets[]; .name == \"$archive\" and .size > 0)) and (any(.assets[]; .name == \"$archive.sha256\" and .size > 0))"); then
+        echo "Cannot read the GitHub release for $tag. A pushed tag alone is insufficient." >&2
+        echo "Check https://$repository/actions for a pending or failed build." >&2
+        echo "If no run exists, ensure ci.yml is on main, then run:" >&2
+        echo "  gh workflow run ci.yml --repo $repository --ref main -f release_tag=$tag" >&2
+        echo "If the draft exists, check gh authentication and repository access." >&2
+        exit 1
+    fi
     if [ "$ready" != true ]; then
         echo "Release $tag must be a draft with both completed source assets." >&2
         exit 1

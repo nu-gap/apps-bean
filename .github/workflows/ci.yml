@@ -6,17 +6,24 @@ on:
     tags: ['bean-*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Bean tag to test and prepare as a draft (leave blank for tests only)
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: ci-${{ github.workflow }}-${{ inputs.release_tag || github.ref_name }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && !inputs.release_tag }}
 
 jobs:
   build-and-test:
     name: Build and test Bean
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -25,7 +32,9 @@ jobs:
       GNUSTEP_PREFIX: ${{ github.workspace }}/../gnustep
     steps:
       - uses: actions/checkout@v6
+        id: source
         with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || '' }}
           persist-credentials: false
 
       - name: Test release scripts
@@ -55,25 +64,32 @@ jobs:
 
   release:
     name: Prepare source release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/bean-')
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/bean-')) ||
+      (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'bean-'))
     needs: build-and-test
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v6
+        id: source
         with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || '' }}
           persist-credentials: false
 
       - name: Validate version and package tagged sources
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: bash .github/scripts/package-release.sh "$RELEASE_TAG" "$RUNNER_TEMP/release"
+          TESTED_COMMIT: ${{ needs.build-and-test.outputs.commit }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$TESTED_COMMIT"
+          bash .github/scripts/package-release.sh "$RELEASE_TAG" "$RUNNER_TEMP/release"
 
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
         run: bash .github/scripts/publish-release.sh "$RELEASE_TAG" "$RUNNER_TEMP/release"

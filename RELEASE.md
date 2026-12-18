@@ -17,11 +17,19 @@ on each command to select another remote. A failed push leaves the local tag
 available for retry. The script refuses to move an existing tag.
 
 GitHub Actions runs the release tests, builds Bean with Clang and GNUstep,
-and runs the Word import and export tests. Only a matching tag push can
-create a draft. The release job needs permission to write repository
+and runs the Word import and export tests. A matching tag push triggers draft creation. The release job needs permission to write repository
 contents with the built-in GitHub token. It attaches a source archive of the
 tagged commit and its SHA-256 checksum. Rerunning the job can refresh draft
 assets. Published releases are protected from replacement.
+
+If the tag exists but no Actions run started, first ensure the workflow
+is on the remote main branch. Pushing the same tag again has no effect.
+Use the following command to build and test the existing tag and prepare
+its draft without moving it. A manual run without a tag only runs tests.
+
+```sh
+gh workflow run ci.yml --ref main -f release_tag=bean-0_9_15
+```
 
 Review the draft and generated notes on GitHub. To publish from the same
 checkout with an authenticated GitHub CLI, run
