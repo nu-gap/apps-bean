@@ -2,6 +2,11 @@
 #import "Controller.h"
 #import "ServicesObject.h"
 #import "MyDocument.h"
+#ifdef GNUSTEP
+#import "BeanPageDecorations.h"
+#import "BeanAuthoring.h"
+#endif
+
 
 @implementation Controller
 
@@ -14,6 +19,8 @@
 	
 	[NSApp setServicesProvider: [ServicesObject sharedInstance]];
 #ifdef GNUSTEP
+  BeanInstallPageDecorationsMenu();
+  BeanInstallAuthoringMenu();
   [MyDocument recoverInterruptedDocuments];
 #endif
 }

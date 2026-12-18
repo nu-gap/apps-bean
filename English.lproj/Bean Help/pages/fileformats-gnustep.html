@@ -46,11 +46,10 @@ Legacy DOC table contents become text separated by tabs. List markers become
 editable text rather than automatically numbered lists. DOCX heading labels
 include inherited multilevel numbering. Tables of contents preserve their
 saved entries, aligned page numbers, dot leaders, indentation, and spacing.
-Save as DOCX, RTFD or Bean to retain that formatting. TOC page references remain
-Word's saved values; Bean does not recalculate them after repagination or
-editing.</p>
-<p>Bean does not reproduce Word's full page layout. Headers, footers,
-footnotes, comments, revision history, advanced numbering, columns, and
+Save as DOCX, RTFD or Bean to retain that formatting. Page references keep
+Word’s saved values until you update the contents in Bean.</p>
+<p>Bean does not reproduce Word's full page layout. Footnotes, comments,
+revision history, advanced numbering, columns, and
 section-specific layouts are not preserved. Vertical cell merges, repeated
 table headers, and rows taller than a page are not fully supported. Floating images become inline
 images. Unsupported embedded objects or missing images may prevent import
@@ -61,8 +60,49 @@ available memory.</p>
 <p>DOCX export preserves the content currently available in Bean. It cannot
 restore unsupported features discarded during import. Numbered labels and
 the table of contents remain static editable text, not automatic Word fields.
+Page-number and page-count fields in headers and footers remain live.
 Word may paginate differently depending on fonts and layout settings.</p>
 <p>WordML, WebArchive and ODT remain unsupported in this GNUstep build.</p>
+<h2>Creating headings, contents and tables</h2>
+<p>In a rich-text document, place the cursor in a paragraph or select several
+paragraphs. Choose Format &gt; Paragraph Style &gt; Heading 1 for sections,
+Heading 2 for subsections, and so on through Heading 9. Choose Body Text to
+remove the heading style. You can also pick a style before typing.</p>
+<p>Choose Format &gt; Paragraph Style &gt; Number Headings to add decimal
+labels such as 1 and 1.1 throughout the document. Run it again after moving
+sections. It replaces existing decimal labels followed by a tab. Other labels,
+including imported chapter names, remain part of the title.</p>
+<p>Place the cursor in the paragraph that should follow the contents and
+choose Format &gt; Insert Table of Contents. Bean lists the headings in order
+with indents, dot leaders and page numbers. Choose Format &gt; Update Table
+of Contents after editing or changing page settings. This rebuilds the first
+group of contents entries and replaces manual edits to those entries.
+Imported DOCX headings with outline levels or standard heading styles and
+entries with TOC styles also work with this command.</p>
+<p>To format a single line such as a title and price, separate them with a
+tab and choose Format &gt; Paragraph Style &gt; Right Tab with Dot Leader.
+This replaces the selected paragraphs’ tab stops with one at the right margin.</p>
+<p>Choose Format &gt; Insert Table, enter rows and columns, then click Insert.
+The table appears before the current paragraph. Click in a cell to type.
+Save as DOCX, RTFD or Bean to preserve the structure of these features.
+Word may paginate differently. The contents entries are editable text in
+Word and can be refreshed in Bean.</p>
+<h2>Headers, footers and page numbers</h2>
+<p>Choose Format &gt; Headers, Footers and Page Numbers to edit the text
+at the top and bottom of every page. Each has left, center and right areas.
+Click in a text area, then use Insert Page Number or Insert Page Count.
+For example, <code>Page {page} of {pages}</code> displays the current page
+and total number of pages. You can choose the starting page number.</p>
+<p>Apply updates the page view; Undo restores the previous settings. Leave
+all six areas blank to remove headers and footers. Headers and footers use
+10-point text within the current page margins; allow enough space in the
+margin settings for your text. They appear in printing and PDF exports.</p>
+<p>Save as DOCX, RTFD or Bean to preserve these settings. DOCX stores real
+PAGE and NUMPAGES fields so Word can recalculate the numbers. Bean imports
+text and page fields from default DOCX headers and footers. This version
+uses one set throughout the document; different first-page, odd/even and
+section-specific headers, rich formatting and header/footer images are not
+preserved. Legacy .doc headers and footers are not imported.</p>
 <h2>Automatic recovery</h2>
 <p>Bean writes a private recovery copy every 30 seconds while a document
 has unsaved changes, including new drafts that have never been named.

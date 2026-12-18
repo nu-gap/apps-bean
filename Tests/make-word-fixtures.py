@@ -132,3 +132,44 @@ package('headings.docx', heading_body, {
     'word/styles.xml': xml(heading_styles),
     'word/numbering.xml': xml(heading_numbers),
 })
+
+# Word can store PAGE fields as instructions split across several runs.
+page_header = f'''<w:hdr xmlns:w="{w}"><w:p><w:pPr><w:jc w:val="center"/>
+</w:pPr><w:r><w:t>Imported header</w:t></w:r></w:p></w:hdr>'''
+page_footer = f'''<w:ftr xmlns:w="{w}"><w:p><w:pPr><w:jc w:val="right"/>
+</w:pPr><w:r><w:t xml:space="preserve">Page </w:t></w:r>
+<w:r><w:fldChar w:fldCharType="begin"/></w:r>
+<w:r><w:instrText xml:space="preserve"> PA</w:instrText></w:r>
+<w:r><w:instrText xml:space="preserve">GE \\* MERGEFORMAT </w:instrText></w:r>
+<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>99</w:t></w:r>
+<w:r><w:fldChar w:fldCharType="end"/></w:r>
+<w:r><w:t xml:space="preserve"> of </w:t></w:r>
+<w:fldSimple w:instr=" NUMPAGES "><w:r><w:t>100</w:t></w:r></w:fldSimple>
+</w:p></w:ftr>'''
+page_body = '''<w:p><w:r><w:t>Document body</w:t></w:r></w:p>
+<w:sectPr><w:headerReference w:type="default" r:id="header"/>
+<w:footerReference w:type="default" r:id="footer"/>
+<w:pgNumType w:start="3"/></w:sectPr>'''
+page_types = '''<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels"
+ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="png" ContentType="image/png"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/word/document.xml"
+ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+<Override PartName="/word/header1.xml"
+ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>
+<Override PartName="/word/footer1.xml"
+ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>
+</Types>'''
+page_rels = f'''<Relationships
+xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="header" Type="{r}/header" Target="header1.xml"/>
+<Relationship Id="footer" Type="{r}/footer" Target="footer1.xml"/>
+</Relationships>'''
+package('page-fields.docx', page_body, {
+    '[Content_Types].xml': xml(page_types),
+    'word/_rels/document.xml.rels': xml(page_rels),
+    'word/header1.xml': xml(page_header),
+    'word/footer1.xml': xml(page_footer),
+})

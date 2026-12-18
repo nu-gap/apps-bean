@@ -21,6 +21,10 @@
  */
 
 #import "PageView.h"
+#ifdef GNUSTEP
+#import "BeanPageDecorations.h"
+#endif
+
 
 #define SKT_RULER_MARKER_THICKNESS 12.0
 #define SKT_RULER_ACCESSORY_THICKNESS 0.0
@@ -128,6 +132,9 @@
 -(void)setNumberOfPages:(int)newNumberOfPages
 {
     numberOfPages = newNumberOfPages;
+#ifdef GNUSTEP
+    [self setNeedsDisplay:YES];
+#endif
 
 }
 
@@ -400,6 +407,24 @@
 		}
 		*/	
 	}
+#ifdef GNUSTEP
+  if (BeanHasPageDecorations([[printInfo dictionary]
+      objectForKey:BeanPageDecorationsKey]))
+    {
+      NSInteger index;
+      NSSize size = [printInfo paperSize];
+      for (index = 0; index < MAX(1, numberOfPages); index++)
+        {
+          NSRect page = NSMakeRect([self pageSeparatorLength],
+            [self pageSeparatorLength] + index *
+              (size.height + [self pageSeparatorLength]),
+            size.width, size.height);
+          if (NSIntersectsRect(page, rect))
+            BeanDrawPageDecorations(printInfo, page, index, numberOfPages);
+        }
+    }
+#endif
+
 }
 
 #pragma mark -
@@ -447,6 +472,8 @@
 #ifdef GNUSTEP
 - (NSPoint)locationOfPrintRect:(NSRect)rect
 {
+  if (BeanHasPageDecorations([[printInfo dictionary]
+      objectForKey:BeanPageDecorationsKey])) return NSZeroPoint;
   NSPrintInfo *info = [[NSPrintOperation currentOperation] printInfo];
   return NSMakePoint([info leftMargin],
     [info paperSize].height - [info topMargin] - rect.size.height);
@@ -491,6 +518,16 @@
 
 - (NSRect)rectForPage:(NSInteger)page
 {
+#ifdef GNUSTEP
+  if (BeanHasPageDecorations([[printInfo dictionary]
+      objectForKey:BeanPageDecorationsKey]))
+    {
+      NSSize size = [printInfo paperSize];
+      return NSMakeRect([self pageSeparatorLength],
+        [self pageSeparatorLength] + (page - 1)
+          * (size.height + [self pageSeparatorLength]), size.width, size.height);
+    }
+#endif
     return [self documentRectForPageNumber:page-1];  //our pages numbers start from 0; the kit's from 1
 }
 
@@ -498,6 +535,10 @@
 //print page numbers in footer according to a user preference
 - (NSAttributedString *)pageFooter
 {
+#ifdef GNUSTEP
+  if (BeanHasPageDecorations([[printInfo dictionary]
+      objectForKey:BeanPageDecorationsKey])) return nil;
+#endif
 	NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 	//	retrieve the default as to whether to print std header/footer
 	if ([[defaults valueForKey:@"prefPrintFooter"] boolValue])
@@ -513,6 +554,10 @@
 //print title and date in header according to a user preference
 - (NSAttributedString *)pageHeader
 {
+#ifdef GNUSTEP
+  if (BeanHasPageDecorations([[printInfo dictionary]
+      objectForKey:BeanPageDecorationsKey])) return nil;
+#endif
 	NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 	//	retrieve the default as to whether to print std header/footer
 	if ([[defaults valueForKey:@"prefPrintHeader"] boolValue])

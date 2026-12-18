@@ -201,8 +201,8 @@ multilevel labels and restarts, explicit suppression, start overrides, Roman
 and alphabetic markers, and inherited or cleared TOC tabs. Layout checks
 verify right-aligned page numbers, hierarchical indents, double spacing,
 and retention after a native save/reopen. PDF checks verify visible section
-labels and dot leaders. The imported TOC retains Word's saved field results;
-Bean does not regenerate its page references after repagination or editing.
+labels and dot leaders. The imported TOC retains Word's saved field results
+until the user chooses Update Table of Contents.
 
 ## DOCX export (GNUstep)
 
@@ -212,6 +212,11 @@ formatting, images and their dimensions, editable tables, page settings,
 Unicode run boundaries, and safe failure without overwriting a destination.
 External converters are unavailable during the test. The optional document
 is read only; exports are written into a temporary directory.
+
+The editor test applies heading styles, inserts and refreshes contents across
+a page break with custom numbering, exercises undo and redo, and drives the
+table dialog. It checks edits in two cells, DOCX and RTFD round trips, heading
+numbering, typing after a heading, and right tabs with dot leaders.
 
 The Python checker validates ZIP integrity, XML, content types, relationships,
 table grids, drawing references, metadata, and TOC formatting. If python-docx
@@ -226,3 +231,11 @@ which generic ZIP readers accepted. The exporter now disables that padding.
 The new check rejects the reported package and accepts a copy with only the
 padding removed. Fresh fixture exports also passed Microsoft's Open XML SDK
 3.5.1 validator; SDK validation does not replace opening in Microsoft Word.
+
+Header/footer regressions exercise the real editing panel and field insertion
+buttons, undo, DOCX and native save/reopen, and PDF output before and after
+adding a page. Poppler verifies that page numbers and total-page counts update
+on each printed page. The independently constructed `page-fields.docx` fixture
+uses PAGE instructions split across runs and stale cached field results.
+Export checks require live PAGE/NUMPAGES fields and settings requesting Word
+to update them. Header/footer layout is document-wide and plain text.

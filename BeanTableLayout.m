@@ -1,26 +1,37 @@
 /* Bean table layout. GPL version 2 or later. */
 #import "BeanTableLayout.h"
 
+NSString * const BeanOutlineAttribute = @"BeanOutline";
 NSString * const BeanTabLeaderOption = @"BeanTabLeader";
 NSString * const BeanTableCellsAttribute = @"BeanTableCells";
 static NSString * const TableFile = @"BeanTables.plist";
 
-BOOL BeanHasTables(NSAttributedString *text)
+static BOOL HasAttribute(NSAttributedString *text, NSString *key)
 {
   NSUInteger i = 0;
   while (i < [text length])
     {
       NSRange range;
-      if ([text attribute:BeanTableCellsAttribute atIndex:i
+      if ([text attribute:key atIndex:i
             effectiveRange:&range]) return YES;
       i = NSMaxRange(range);
     }
   return NO;
 }
 
+BOOL BeanHasTables(NSAttributedString *text)
+{
+  return HasAttribute(text, BeanTableCellsAttribute);
+}
+
+BOOL BeanHasOutline(NSAttributedString *text)
+{
+  return HasAttribute(text, BeanOutlineAttribute);
+}
+
 void BeanWriteTables(NSAttributedString *text, NSFileWrapper *wrapper)
 {
-  BOOL hasLayout = BeanHasTables(text);
+  BOOL hasLayout = BeanHasTables(text) || BeanHasOutline(text);
   NSUInteger scan = 0;
   while (!hasLayout && scan < [text length])
     {
@@ -65,6 +76,8 @@ void BeanWriteTables(NSAttributedString *text, NSFileWrapper *wrapper)
             }
           [runs addObject:[NSDictionary dictionaryWithObjectsAndKeys:
             NSStringFromRange(range), @"range", cells, @"cells",
+            [attributes objectForKey:BeanOutlineAttribute] ?:
+              [NSNumber numberWithInt:0], @"outline",
             indents, @"indents", tabs, @"tabs",
             [NSNumber numberWithDouble:[p lineHeightMultiple]], @"multiple",
             nil]];
@@ -140,6 +153,11 @@ NSAttributedString *BeanReadTables(NSAttributedString *text,
                 || ![[border objectForKey:@"width"]
                      isKindOfClass:[NSNumber class]]) return text;
         }
+      NSNumber *level = [run objectForKey:@"outline"];
+      if (level && (![level isKindOfClass:[NSNumber class]]
+          || [level integerValue] < -9 || [level integerValue] > 9)) return text;
+      if ([level integerValue])
+        [result addAttribute:BeanOutlineAttribute value:level range:range];
       if ([cells count])
         [result addAttribute:BeanTableCellsAttribute value:cells range:range];
       NSDictionary *indents = [run objectForKey:@"indents"];

@@ -2,6 +2,7 @@
    Copyright (C) 2026 Gregory Casamento <greg.casamento@gmail.com> */
 #import "BeanWordExport.h"
 #import "BeanTableLayout.h"
+#import "BeanPageDecorations.h"
 #include <archive.h>
 #include <archive_entry.h>
 #include <libxml/xmlwriter.h>
@@ -95,6 +96,7 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
   NSError *failure;
   NSUInteger imageCount;
   CGFloat contentWidth;
+  NSMutableDictionary *pageParts;
 }
 
 - (NSData *)write:(NSAttributedString *)source
@@ -107,6 +109,7 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
 
 - (void)dealloc
 {
+  DESTROY(pageParts);
   if (writer) xmlFreeTextWriter(writer);
   if (buffer) xmlBufferFree(buffer);
   DESTROY(text);
@@ -164,11 +167,54 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
   return identifier;
 }
 
+static NSString *OutlineStyle(NSInteger level)
+{
+  return [NSString stringWithFormat:@"%@%ld", level > 0 ? @"Heading" : @"TOC",
+    labs(level)];
+}
+
+- (void)outlineStyles
+{
+  NSMutableIndexSet *used = [NSMutableIndexSet indexSet];
+  NSUInteger i = 0;
+  while (i < [text length])
+    {
+      NSRange range;
+      NSInteger level = [[text attribute:BeanOutlineAttribute atIndex:i
+        effectiveRange:&range] integerValue];
+      if (level && level >= -9 && level <= 9) [used addIndex:level + 9];
+      i = NSMaxRange(range);
+    }
+  if (![used count] || ![self beginXML:"w:styles"]) return;
+  Attribute(writer, "xmlns:w", WordNS);
+  for (i = [used firstIndex]; i != NSNotFound; i = [used indexGreaterThanIndex:i])
+    {
+      NSInteger level = (NSInteger)i - 9;
+      Start(writer, "w:style");
+      Attribute(writer, "w:type", @"paragraph");
+      Attribute(writer, "w:styleId", OutlineStyle(level));
+      Value(writer, "w:name", [NSString stringWithFormat:@"%@ %ld",
+        level > 0 ? @"heading" : @"toc", labs(level)]);
+      if (level > 0)
+        {
+          Start(writer, "w:pPr");
+          Value(writer, "w:outlineLvl",
+            [[NSNumber numberWithInteger:level - 1] stringValue]);
+          End(writer);
+        }
+      End(writer);
+    }
+  [self finishXML:@"word/styles.xml"];
+  [self relationship:@"styles" target:@"styles.xml" external:NO];
+}
+
 - (void)paragraphProperties:(NSDictionary *)attributes
 {
   NSParagraphStyle *p = [attributes objectForKey:NSParagraphStyleAttributeName];
   if (!p) p = [NSParagraphStyle defaultParagraphStyle];
   Start(writer, "w:pPr");
+  NSInteger level = [[attributes objectForKey:BeanOutlineAttribute] integerValue];
+  if (level) Value(writer, "w:pStyle", OutlineStyle(level));
   NSArray *tabs = [p tabStops];
   if ([tabs count])
     {
@@ -583,7 +629,20 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
   NSSize paper = [[settings objectForKey:NSPaperSizeDocumentAttribute]
     sizeValue];
   if (paper.width <= 0 || paper.height <= 0) paper = NSMakeSize(612, 792);
-  Start(writer, "w:sectPr"); Start(writer, "w:pgSz");
+  Start(writer, "w:sectPr");
+  NSEnumerator *kinds = [[NSArray arrayWithObjects:@"header", @"footer", nil]
+    objectEnumerator];
+  NSString *kind;
+  while ((kind = [kinds nextObject]))
+    if ([pageParts objectForKey:kind])
+      {
+        Start(writer, [kind isEqual:@"header"]
+          ? "w:headerReference" : "w:footerReference");
+        Attribute(writer, "w:type", @"default");
+        Attribute(writer, "r:id", [pageParts objectForKey:kind]);
+        End(writer);
+      }
+  Start(writer, "w:pgSz");
   Attribute(writer, "w:w", Measure(paper.width, 20));
   Attribute(writer, "w:h", Measure(paper.height, 20));
   if (paper.width > paper.height) Attribute(writer, "w:orient", @"landscape");
@@ -599,8 +658,121 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
       Attribute(writer, names[i], Measure(number ? [number doubleValue] : 72,
         20));
     }
-  Attribute(writer, "w:header", @"720"); Attribute(writer, "w:footer", @"720");
-  Attribute(writer, "w:gutter", @"0"); End(writer); End(writer);
+  NSNumber *top = [settings objectForKey:NSTopMarginDocumentAttribute];
+  NSNumber *bottom = [settings objectForKey:NSBottomMarginDocumentAttribute];
+  Attribute(writer, "w:header", Measure(MIN(24, MAX(0,
+    (top ? [top doubleValue] : 72) / 3)), 20));
+  Attribute(writer, "w:footer", Measure(MIN(24, MAX(0,
+    (bottom ? [bottom doubleValue] : 72) / 3)), 20));
+  Attribute(writer, "w:gutter", @"0"); End(writer);
+  if ([pageParts count])
+    {
+      Start(writer, "w:pgNumType");
+      NSDictionary *decorations = BeanPageDecorations([settings
+        objectForKey:BeanPageDecorationsKey]);
+      Attribute(writer, "w:start", [[decorations objectForKey:@"start"]
+        stringValue]);
+      End(writer);
+    }
+  End(writer);
+}
+
+- (void)pageRun
+{
+  Start(writer, "w:r");
+  [self runProperties:[NSDictionary dictionaryWithObject:
+    [NSFont fontWithName:@"DejaVu Sans" size:10]
+      ?: [NSFont systemFontOfSize:10] forKey:NSFontAttributeName]];
+}
+
+- (void)pageTemplate:(NSString *)value
+{
+  NSUInteger offset = 0;
+  while (offset < [value length])
+    {
+      NSRange range = NSMakeRange(offset, [value length] - offset);
+      NSRange page = [value rangeOfString:@"{page}" options:0 range:range];
+      NSRange pages = [value rangeOfString:@"{pages}" options:0 range:range];
+      BOOL total = pages.location < page.location;
+      NSRange field = total ? pages : page;
+      NSUInteger end = field.location == NSNotFound ? [value length]
+        : field.location;
+      if (end > offset)
+        {
+          NSString *literal = [value substringWithRange:
+            NSMakeRange(offset, end - offset)];
+          NSArray *lines = [literal componentsSeparatedByCharactersInSet:
+            [NSCharacterSet newlineCharacterSet]];
+          NSUInteger index;
+          [self pageRun];
+          for (index = 0; index < [lines count]; index++)
+            {
+              if (index) { Start(writer, "w:br"); End(writer); }
+              Start(writer, "w:t");
+              Attribute(writer, "xml:space", @"preserve");
+              xmlTextWriterWriteString(writer,
+                BAD_CAST [[lines objectAtIndex:index] UTF8String]);
+              End(writer);
+            }
+          End(writer);
+        }
+      if (field.location == NSNotFound) break;
+      Start(writer, "w:fldSimple");
+      Attribute(writer, "w:instr", total ? @" NUMPAGES " : @" PAGE ");
+      Attribute(writer, "w:dirty", @"true");
+      [self pageRun]; Start(writer, "w:t");
+      xmlTextWriterWriteString(writer, BAD_CAST "1");
+      End(writer); End(writer); End(writer);
+      offset = NSMaxRange(field);
+    }
+}
+
+- (void)pageDecorations
+{
+  NSDictionary *decorations = BeanPageDecorations([settings
+    objectForKey:BeanPageDecorationsKey]);
+  if (!BeanHasPageDecorations(decorations)) return;
+  pageParts = [[NSMutableDictionary alloc] init];
+  NSArray *kinds = [NSArray arrayWithObjects:@"header", @"footer", nil];
+  NSUInteger row, column;
+  for (row = 0; row < 2; row++)
+    {
+      NSString *kind = [kinds objectAtIndex:row];
+      NSArray *values = [decorations objectForKey:kind];
+      if (![[values componentsJoinedByString:@""] length]) continue;
+      NSString *name = [kind stringByAppendingString:@"1.xml"];
+      [pageParts setObject:[self relationship:kind target:name external:NO]
+        forKey:kind];
+      if (![self beginXML:row ? "w:ftr" : "w:hdr"]) return;
+      Attribute(writer, "xmlns:w", WordNS);
+      Start(writer, "w:p"); Start(writer, "w:pPr");
+      Start(writer, "w:tabs");
+      for (column = 1; column < 3; column++)
+        {
+          Start(writer, "w:tab");
+          Attribute(writer, "w:val", column == 1 ? @"center" : @"right");
+          Attribute(writer, "w:pos", Measure(contentWidth * column / 2, 20));
+          End(writer);
+        }
+      End(writer);
+      Start(writer, "w:spacing");
+      Attribute(writer, "w:before", @"0"); Attribute(writer, "w:after", @"0");
+      End(writer); End(writer);
+      for (column = 0; column < 3; column++)
+        {
+          if (column)
+            { [self pageRun]; Start(writer, "w:tab");
+              End(writer); End(writer); }
+          [self pageTemplate:[values objectAtIndex:column]];
+        }
+      End(writer);
+      [self finishXML:[@"word" stringByAppendingPathComponent:name]];
+    }
+  if (![self beginXML:"w:settings"]) return;
+  Attribute(writer, "xmlns:w", WordNS);
+  Value(writer, "w:updateFields", @"true");
+  [self finishXML:@"word/settings.xml"];
+  [self relationship:@"settings" target:@"settings.xml" external:NO];
 }
 
 - (void)document
@@ -696,6 +868,13 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
       Attribute(writer, "ContentType", [types objectForKey:extension]);
         End(writer);
     }
+  if ([parts objectForKey:@"word/styles.xml"])
+    {
+      Start(writer, "Override"); Attribute(writer, "PartName", @"/word/styles.xml");
+      Attribute(writer, "ContentType",
+        @"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml");
+      End(writer);
+    }
   Start(writer, "Override"); Attribute(writer, "PartName",
     @"/word/document.xml");
   Attribute(writer, "ContentType", @"application/vnd.openxmlformats-officedocument."
@@ -704,6 +883,27 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
     @"/docProps/core.xml");
   Attribute(writer, "ContentType",
     @"application/vnd.openxmlformats-package.core-properties+xml"); End(writer);
+  NSEnumerator *kinds = [[pageParts allKeys] objectEnumerator];
+  NSString *kind;
+  while ((kind = [kinds nextObject]))
+    {
+      Start(writer, "Override");
+      Attribute(writer, "PartName", [NSString stringWithFormat:
+        @"/word/%@1.xml", kind]);
+      Attribute(writer, "ContentType", [NSString stringWithFormat:
+        @"application/vnd.openxmlformats-officedocument.wordprocessingml.%@+xml",
+        kind]);
+      End(writer);
+    }
+  if ([pageParts count])
+    {
+      Start(writer, "Override");
+      Attribute(writer, "PartName", @"/word/settings.xml");
+      Attribute(writer, "ContentType",
+        @"application/vnd.openxmlformats-officedocument."
+        @"wordprocessingml.settings+xml");
+      End(writer);
+    }
   [self finishXML:@"[Content_Types].xml"];
 }
 
@@ -755,7 +955,15 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
     {
       /* XML 1.0 cannot represent arbitrary controls or unpaired surrogates.
          Reject those instead of silently truncating the user's text. */
-      NSString *string = [source string];
+      NSMutableString *string = [NSMutableString stringWithString:[source string]];
+      NSDictionary *decorations = BeanPageDecorations([attributes
+        objectForKey:BeanPageDecorationsKey]);
+      NSEnumerator *kinds = [[NSArray arrayWithObjects:@"header", @"footer", nil]
+        objectEnumerator];
+      NSString *kind;
+      while ((kind = [kinds nextObject]))
+        [string appendString:[[decorations objectForKey:kind]
+          componentsJoinedByString:@""] ?: @""];
       NSUInteger i;
       for (i = 0; i < [string length]; i++)
         {
@@ -787,6 +995,8 @@ static la_ssize_t ZipWrite(struct archive *archive, void *context,
     - ([settings objectForKey:NSRightMarginDocumentAttribute]
       ? [[settings objectForKey:NSRightMarginDocumentAttribute] doubleValue] :
         72);
+  [self outlineStyles];
+  [self pageDecorations];
   [self document];
   [self packageRelationships];
   [self properties];

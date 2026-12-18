@@ -9,7 +9,7 @@
 	<key>Authors</key>
 	<array>
 		<string>James Hoover (original author)</string>
-		<string>Gregory John Casamento (GNUstep port)</string>
+		<string>Gregory John Casamento (GNUstep port & Word Extensions)</string>
 		<string>Riccardo Mottola (GNUstep contributions)</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
@@ -179,13 +179,13 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.9.9.0</string>
+	<string>0.9.15.0</string>
 	<key>CFBundleSignature</key>
 	<string>bEAN</string>
 	<key>CFBundleVersion</key>
-	<string>0.9.9</string>
+	<string>0.9.15</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2007 James Hoover</string>
+	<string>© 2007 James Hoover, 2026 Gregory Casamento</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>

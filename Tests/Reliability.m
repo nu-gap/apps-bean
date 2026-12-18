@@ -270,7 +270,8 @@ FormatsAndBackups(void)
 {
   NSArray *types = [TestDocument writableTypes];
   NSArray *extensions = [NSArray arrayWithObjects:@"rtfd", @"bean", @"rtf",
-    @"txt", @"custom", @"html", nil];
+    @"txt", @"custom", @"html", @"docx", nil];
+  Check([types count] == [extensions count], @"test every writable format");
   NSUInteger i;
   for (i = 0; i < [types count]; i++)
     {

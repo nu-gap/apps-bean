@@ -3,6 +3,7 @@
 import posixpath
 import sys
 import struct
+import subprocess
 from pathlib import Path
 from zipfile import ZipFile
 import xml.etree.ElementTree as ET
@@ -100,11 +101,51 @@ _, layout = validate(ROOT / 'layout.docx.docx')
 assert layout.find('.//w:gridSpan', NS).get(f'{{{W}}}val') == '2'
 assert layout.find('.//w:shd', NS).get(f'{{{W}}}fill') == '00FFFF'
 assert len(layout.findall('.//w:br[@w:type="page"]', NS)) == 2
+authored, created = validate(ROOT / 'authored.docx')
+assert len(created.findall('w:tbl/w:tr/w:tc', NS)) == 4
+for package in ['headings.docx.docx', 'authored.docx']:
+    parts, paragraphs = validate(ROOT / package)
+    styles = parts['word/styles.xml']
+    for level in (1, 2):
+        for prefix in ('Heading', 'TOC'):
+            name = f'{prefix}{level}'
+            style = styles.find(f'w:style[@w:styleId="{name}"]', NS)
+            assert style is not None, name
+            assert paragraphs.find(
+                f'.//w:pStyle[@w:val="{name}"]', NS) is not None
+            if prefix == 'Heading':
+                outline = style.find('w:pPr/w:outlineLvl', NS)
+                assert outline.get(f'{{{W}}}val') == str(level - 1)
 _, headings = validate(ROOT / 'headings.docx.docx')
 assert any(t.get(f'{{{W}}}val') == 'right' and t.get(f'{{{W}}}leader') == 'dot'
            for t in headings.findall('.//w:pPr/w:tabs/w:tab', NS))
 text = ''.join(t.text or '' for t in headings.findall('.//w:t', NS))
 assert 'Chapter 1: First section' in text and '1.1.2 Second detail' in text
+decorated, body = validate(ROOT / 'decorations.docx')
+section = body.find('w:sectPr', NS)
+assert section.find('w:headerReference', NS) is not None
+assert section.find('w:footerReference', NS) is not None
+assert section.find('w:pgNumType', NS).get(f'{{{W}}}start') == '5'
+footer = decorated['word/footer1.xml']
+assert [e.get(f'{{{W}}}instr').strip()
+        for e in footer.findall('.//w:fldSimple', NS)] == ['PAGE', 'NUMPAGES']
+assert decorated['word/settings.xml'].find('w:updateFields', NS) is not None
+pdf = subprocess.check_output(
+    ['pdftotext', '-layout', str(ROOT / 'decorations.pdf'), '-'], text=True)
+pages = pdf.split('\f')
+assert len(pages) == 3 and not pages[-1].strip()
+for index, page in enumerate(pages[:2]):
+    assert 'Report & title' in page and 'Left header' in page
+    assert f'Page {index + 5} of 2' in page and 'Bean' in page
+assert 'First page' in pages[0] and 'Second page' in pages[1]
+pdf = subprocess.check_output(['pdftotext', '-layout',
+    str(ROOT / 'decorations-three-pages.pdf'), '-'], text=True)
+pages = pdf.split('\f')
+assert len(pages) == 4 and not pages[-1].strip()
+for index, page in enumerate(pages[:3]):
+    assert f'Page {index + 5} of 3' in page
+assert 'Third page' in pages[2]
+print('PASS: live Word fields, PDF headers/footers and page-count updates')
 print('PASS: DOCX ZIP, XML, relationships, images, editable tables, TOC, and metadata')
 
 # Optional independent consumer. This is a test dependency, never an app dependency.

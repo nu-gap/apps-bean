@@ -1,6 +1,7 @@
 /* Part of Bean; licensed under the GNU GPL, version 2 or later. */
 #import "BeanWordImport.h"
 #import "BeanTableLayout.h"
+#import "BeanPageDecorations.h"
 #include <archive.h>
 #include <archive_entry.h>
 #include <libxml/parser.h>
@@ -41,6 +42,106 @@ static NSString *Value(xmlNode *node, const char *name)
 {
   return Prop(Child(node, name), "val");
 }
+static NSString *PageField(NSString *instruction)
+{
+  NSString *command = [[instruction stringByTrimmingCharactersInSet:
+    [NSCharacterSet whitespaceAndNewlineCharacterSet]] uppercaseString];
+  command = [[command componentsSeparatedByCharactersInSet:
+    [NSCharacterSet whitespaceAndNewlineCharacterSet]] objectAtIndex:0];
+  if ([command isEqual:@"PAGE"]) return @"{page}";
+  if ([command isEqual:@"NUMPAGES"]) return @"{pages}";
+  return nil;
+}
+
+/* Fields can span several runs. Keep their instructions separate from their
+   cached results, so page numbers remain live after import. */
+static void PageInline(xmlNode *node, NSMutableString *result,
+                       NSMutableArray *fields)
+{
+  for (; node; node = node->next)
+    {
+      if (Named(node, "pPr") || Named(node, "rPr") || Named(node, "del"))
+        continue;
+      if (Named(node, "fldChar"))
+        {
+          NSString *type = Prop(node, "fldCharType");
+          if ([type isEqual:@"begin"])
+            [fields addObject:[NSMutableDictionary dictionaryWithObject:
+              [NSMutableString string] forKey:@"instruction"]];
+          else if ([type isEqual:@"end"] && [fields count])
+            [fields removeLastObject];
+          else if ([type isEqual:@"separate"] && [fields count])
+            {
+              NSMutableDictionary *field = [fields lastObject];
+              NSString *token = PageField([field objectForKey:@"instruction"]);
+              [field setObject:[NSNumber numberWithBool:YES] forKey:@"result"];
+              if (token)
+                {
+                  [result appendString:token];
+                  [field setObject:token forKey:@"token"];
+                }
+            }
+        }
+      else if (Named(node, "instrText"))
+        {
+          xmlChar *content = xmlNodeGetContent(node);
+          if (content && [fields count])
+            [[[fields lastObject] objectForKey:@"instruction"] appendString:
+              [NSString stringWithUTF8String:(char *)content]];
+          xmlFree(content);
+        }
+      else if (Named(node, "fldSimple"))
+        {
+          NSString *token = PageField(Prop(node, "instr"));
+          if (token) [result appendString:token];
+          else PageInline(node->children, result, fields);
+        }
+      else if (Named(node, "t") || Named(node, "tab")
+          || Named(node, "br") || Named(node, "cr"))
+        {
+          NSDictionary *field = [fields lastObject];
+          if (field && (![field objectForKey:@"result"]
+              || [field objectForKey:@"token"])) continue;
+          if (Named(node, "tab")) [result appendString:@"\t"];
+          else if (!Named(node, "t")) [result appendString:@"\n"];
+          else
+            {
+              xmlChar *content = xmlNodeGetContent(node);
+              if (content) [result appendString:
+                [NSString stringWithUTF8String:(char *)content]];
+              xmlFree(content);
+            }
+        }
+      else PageInline(node->children, result, fields);
+    }
+}
+
+static void PageParagraphs(xmlNode *node, NSMutableArray *columns)
+{
+  for (; node; node = node->next)
+    {
+      if (Named(node, "p"))
+        {
+          NSMutableString *line = [NSMutableString string];
+          PageInline(node->children, line, [NSMutableArray array]);
+          NSString *align = Value(Child(node, "pPr"), "jc");
+          NSUInteger column = [align isEqual:@"center"] ? 1
+            : ([align isEqual:@"right"] || [align isEqual:@"end"]) ? 2 : 0;
+          NSArray *segments = [line componentsSeparatedByString:@"\t"];
+          NSUInteger i;
+          for (i = 0; i < [segments count]; i++)
+            {
+              NSUInteger index = MIN(2, column + i);
+              NSMutableString *value = [columns objectAtIndex:index];
+              NSString *segment = [segments objectAtIndex:i];
+              if ([value length] && [segment length]) [value appendString:@"\n"];
+              [value appendString:segment];
+            }
+        }
+      else PageParagraphs(node->children, columns);
+    }
+}
+
 static BOOL On(xmlNode *node)
 {
   NSString *v = [Prop(node, "val") lowercaseString];
@@ -215,6 +316,15 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
 {
   NSMutableParagraphStyle *p = [[[attrs objectForKey:NSParagraphStyleAttributeName] mutableCopy] autorelease];
   if (!p) p = [[[NSMutableParagraphStyle alloc] init] autorelease];
+  NSString *outline = Value(props, "outlineLvl");
+  if (outline)
+    {
+      NSInteger level = [outline integerValue];
+      if (level >= 0 && level < 9)
+        [attrs setObject:[NSNumber numberWithInteger:level + 1]
+          forKey:BeanOutlineAttribute];
+      else [attrs removeObjectForKey:BeanOutlineAttribute];
+    }
   NSString *align = Value(props, "jc");
   if (align) [p setAlignment:[align isEqual:@"center"] ? NSCenterTextAlignment :
     ([align isEqual:@"right"] || [align isEqual:@"end"]) ? NSRightTextAlignment :
@@ -280,8 +390,22 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
 {
   if (!name || depth > 20) return;
   xmlNode *s = [[styles objectForKey:name] pointerValue];
+  if (s) [self style:Value(s, "basedOn") attributes:attrs depth:depth+1];
+  if (!s || ![Prop(s, "type") isEqual:@"character"])
+    {
+      NSString *key = [[(Value(s, "name") ?: name) lowercaseString]
+        stringByReplacingOccurrencesOfString:@" " withString:@""];
+      NSInteger sign = [key hasPrefix:@"heading"] && [key length] == 8
+        ? 1 : ([key hasPrefix:@"toc"] && [key length] == 4 ? -1 : 0);
+      if (sign)
+        {
+          NSInteger level = [key characterAtIndex:[key length] - 1] - '0';
+          if (level >= 1 && level <= 9)
+            [attrs setObject:[NSNumber numberWithInteger:sign * level]
+              forKey:BeanOutlineAttribute];
+        }
+    }
   if (!s) return;
-  [self style:Value(s, "basedOn") attributes:attrs depth:depth+1];
   [self paragraphProperties:Child(s, "pPr") attributes:attrs];
   [self runProperties:Child(s, "rPr") attributes:attrs];
 }
@@ -565,6 +689,38 @@ static BOOL AddImage(NSMutableAttributedString *out, NSData *data, NSString *nam
       else if (Named(node, "sectPr"))
         {
           xmlNode *size = Child(node, "pgSz"), *margins = Child(node, "pgMar");
+          NSMutableDictionary *decorations = [NSMutableDictionary
+            dictionaryWithDictionary:[documentAttributes
+              objectForKey:BeanPageDecorationsKey] ?: [NSDictionary dictionary]];
+          xmlNode *reference;
+          for (reference = node->children; reference; reference = reference->next)
+            if ((Named(reference, "headerReference")
+                || Named(reference, "footerReference"))
+                && [Prop(reference, "type") isEqual:@"default"])
+              {
+                NSDictionary *rel = [relationships objectForKey:
+                  Prop(reference, "id")];
+                NSString *target = [rel objectForKey:@"target"];
+                NSString *path = [target hasPrefix:@"/"]
+                  ? [target substringFromIndex:1]
+                  : [[@"word" stringByAppendingPathComponent:target ?: @""]
+                    stringByStandardizingPath];
+                xmlDoc *part = [[rel objectForKey:@"external"] boolValue]
+                  ? NULL : ReadXML([parts objectForKey:path]);
+                if (!part) { failed = YES; continue; }
+                NSMutableArray *columns = [NSMutableArray arrayWithObjects:
+                  [NSMutableString string], [NSMutableString string],
+                  [NSMutableString string], nil];
+                PageParagraphs(xmlDocGetRootElement(part)->children, columns);
+                [decorations setObject:columns forKey:
+                  Named(reference, "headerReference") ? @"header" : @"footer"];
+                xmlFreeDoc(part);
+              }
+          NSString *start = Prop(Child(node, "pgNumType"), "start");
+          if (start) [decorations setObject:[NSNumber numberWithInteger:
+            MAX(1, [start integerValue])] forKey:@"start"];
+          if ([decorations count]) [documentAttributes setObject:
+            BeanPageDecorations(decorations) forKey:BeanPageDecorationsKey];
           if (size) [documentAttributes setObject:[NSValue valueWithSize:NSMakeSize(
             [Prop(size, "w") doubleValue]/20, [Prop(size, "h") doubleValue]/20)] forKey:NSPaperSizeDocumentAttribute];
           const char *names[] = {"left", "right", "top", "bottom"};

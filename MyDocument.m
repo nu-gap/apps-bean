@@ -112,6 +112,8 @@ const OSType kMyAppCreatorCode = 'bEAN';
 #import "BeanSafety.h"
 #import "BeanWordImport.h"
 #import "BeanWordExport.h"
+#import "BeanPageDecorations.h"
+#import "BeanAuthoring.h"
 #import "BeanTableLayout.h"
 #include <fcntl.h>
 #include <sys/file.h>
@@ -861,6 +863,16 @@ const OSType kMyAppCreatorCode = 'bEAN';
         initRegularFileWithContents:data]) : nil;
     }
   if (![typeName isEqual:RTFDDoc] && ![typeName isEqual:BeanDoc]
+      && BeanHasPageDecorations([[[self printInfo] dictionary]
+        objectForKey:BeanPageDecorationsKey]))
+    {
+      if (outError) *outError = [NSError errorWithDomain:NSCocoaErrorDomain
+        code:NSFileWriteUnknownError userInfo:[NSDictionary dictionaryWithObject:
+          @"Save as DOCX, RTFD or Bean to keep headers, footers and page numbers."
+          forKey:NSLocalizedDescriptionKey]];
+      return nil;
+    }
+  if (![typeName isEqual:RTFDDoc] && ![typeName isEqual:BeanDoc]
       && BeanHasTables(textStorage))
     {
       if (outError)
@@ -978,11 +990,13 @@ const OSType kMyAppCreatorCode = 'bEAN';
 	{
         NSAttributedString *output = textStorage;
 #ifdef GNUSTEP
-        if (BeanHasTables(textStorage))
+        if (BeanHasTables(textStorage) || BeanHasOutline(textStorage))
           {
             NSMutableAttributedString *copy =
               AUTORELEASE([textStorage mutableCopy]);
             [copy removeAttribute:BeanTableCellsAttribute
+              range:NSMakeRange(0, [copy length])];
+            [copy removeAttribute:BeanOutlineAttribute
               range:NSMakeRange(0, [copy length])];
             output = copy;
           }
@@ -991,6 +1005,8 @@ const OSType kMyAppCreatorCode = 'bEAN';
           NSMakeRange(0, [output length]) documentAttributes:dict];
 #ifdef GNUSTEP
         BeanWriteTables(textStorage, wrapper);
+        BeanWritePageDecorations([dict objectForKey:BeanPageDecorationsKey],
+          wrapper);
 #endif
         return wrapper;
 	} 
@@ -1162,6 +1178,12 @@ NSString *universalTypeForFile(NSString *filename)
 #ifdef GNUSTEP
             NSAttributedString *restored = BeanReadTables(loadedText, fileWrapper);
             ASSIGN(loadedText, restored);
+            NSMutableDictionary *attributes = [NSMutableDictionary
+              dictionaryWithDictionary:docAttrs ?: [NSDictionary dictionary]];
+            NSDictionary *decorations = BeanReadPageDecorations(fileWrapper);
+            if (decorations) [attributes setObject:decorations
+              forKey:BeanPageDecorationsKey];
+            docAttrs = attributes;
 #endif
             [self updateDocumentAttributes:docAttrs];
           }
@@ -1652,6 +1674,11 @@ NSString *universalTypeForFile(NSString *filename)
 //	uses document-wide attributes updated in updateDocumentAttributes to set paper size, margins, etc.
 -(void)setDocumentAttributes
 {
+#ifdef GNUSTEP
+  [[[self printInfo] dictionary] setObject:BeanPageDecorations(
+    [docAttributes objectForKey:BeanPageDecorationsKey])
+    forKey:BeanPageDecorationsKey];
+#endif
 	id val, paperSizeVal;
 	//	get paperSize
 	if (val = [docAttributes objectForKey:NSPaperSizeDocumentAttribute])
@@ -2053,6 +2080,11 @@ NSString *universalTypeForFile(NSString *filename)
 		//[NSNumber numberWithInt:[self fileEncoding], NSCharacterEncodingDocumentAttribute],
 		*/
 		nil];
+#ifdef GNUSTEP
+  NSDictionary *decorations = [[[self printInfo] dictionary]
+    objectForKey:BeanPageDecorationsKey];
+  if (decorations) [dict setObject:decorations forKey:BeanPageDecorationsKey];
+#endif
 	return dict;
 }
 
@@ -3197,6 +3229,9 @@ NSInteger encSort(id array1, id array2, void *context)
 
 - (void)textDidChange:(NSNotification *)notification
 {
+#ifdef GNUSTEP
+  [self finishHeadingIfNeeded];
+#endif
 	//	we use our own isDirty flag
 	[self setDocEdited:YES];
 	//only autosave if text did change since last autosave
@@ -3505,6 +3540,27 @@ void validateToggleItem(NSMenuItem *aCell, BOOL useFirst, NSString *first, NSStr
 {
 	PageView *pageView = [theScrollView documentView];
 	SEL action = [userInterfaceItem action];
+#ifdef GNUSTEP
+  if (action == @selector(applyHeading:) || action == @selector(insertContents:)
+      || action == @selector(applyDotLeader:)
+      || action == @selector(numberHeadings:)
+      || action == @selector(updateContents:)
+      || action == @selector(insertBeanTable:))
+    {
+      NSTextView *view = [self firstTextView];
+      if (action == @selector(applyHeading:))
+        {
+          NSUInteger i = [[view string] paragraphRangeForRange:
+            [view selectedRange]].location;
+          id level = i < [textStorage length] ? [textStorage
+            attribute:BeanOutlineAttribute atIndex:i effectiveRange:NULL]
+            : [[view typingAttributes] objectForKey:BeanOutlineAttribute];
+          [userInterfaceItem setState:[level integerValue] == [userInterfaceItem tag]
+            ? NSOnState : NSOffState];
+        }
+      return [view isEditable] && [view isRichText] && ![self readOnlyDoc];
+    }
+#endif
 	/*
 				Use this method to add images to menu items: e.g. paragraph alignment icons
 				Note that doesn't work with std first responders, just IB actions
