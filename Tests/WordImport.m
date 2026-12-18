@@ -446,6 +446,18 @@ int main(int argc, char **argv)
       Check([[reopened string] isEqual:[[document textStorage] string]] && [reopened containsAttachments], @"saved text and image round trip");
       if ([ext isEqual:@"docx"])
         {
+          MyDocument *reader = [[MyDocument alloc] init];
+          NSFileWrapper *wrapper = AUTORELEASE([[NSFileWrapper alloc]
+            initWithPath:output]);
+          Check([reader fileName] == nil
+            && [reader readFromFileWrapper:wrapper
+              ofType:@"Rich Text with Graphics Document (.rtfd)" error:&error]
+            && [[reader currentFileType]
+              isEqual:@"Rich Text with Graphics Document (.rtfd)"]
+            && [[[reader valueForKey:@"loadedText"] string]
+              isEqual:[[document textStorage] string]],
+            @"native package loads without a registered filename");
+          RELEASE(reader);
           MyDocument *native = RETAIN([[JHDocumentController sharedInstance]
             openDocumentWithContentsOfURL:[NSURL fileURLWithPath:output]
             display:YES error:&error]);
