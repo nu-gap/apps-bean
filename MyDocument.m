@@ -1169,7 +1169,7 @@ NSString *universalTypeForFile(NSString *filename)
 	if (([typeName isEqualToString:RTFDDoc] 
 				|| [typeName isEqualToString:BeanDoc])
 				//	to catch case where someone names a text file with an arbitrary (ie, wrong) extension such as .rtfd, which will cause Bean to crash when it tries to save the file (17 May 2007 BH)
-				&& [[NSWorkspace sharedWorkspace] isFilePackageAtPath:[self fileName]] )
+				&& [fileWrapper isDirectory] )
 	{
 		NSDictionary *docAttrs;
 		loadedText = [[NSAttributedString alloc] initWithRTFDFileWrapper:fileWrapper documentAttributes:&docAttrs];
