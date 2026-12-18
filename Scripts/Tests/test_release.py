@@ -163,6 +163,9 @@ class ReleaseTests(unittest.TestCase):
         fake = self.root / 'gh'
         fake.write_text('''#!/usr/bin/env python3
 import json, os, sys
+if sys.argv[1] == 'api':
+    print(os.environ['REMOTE_TAG'])
+    sys.exit(0)
 with open(os.environ['GH_CALLS'], 'a') as log:
     log.write(json.dumps(sys.argv[1:]) + '\\n')
 if sys.argv[2] == 'view':
@@ -205,12 +208,23 @@ if sys.argv[2] == 'view':
         self.assertNotEqual(self.run_draft('false').returncode, 0)
         self.assertEqual(len(self.gh_calls()), 1)
 
-    def fake_publish(self, ready, *args):
+    def fake_publish(self, ready, *args, mismatch=False):
         self.prepare()
         self.git('tag', TAG)
         self.git('remote', 'set-url', 'origin', 'git@github.com:nu-gap/apps-bean.git')
-        result = self.run_release('--publish', *args, env=self.fake_gh(ready))
+        self.git('commit', '--allow-empty', '-qm', 'Workflow fix after tagging')
+        env = self.fake_gh(ready)
+        env['REMOTE_TAG'] = self.git('rev-parse', 'HEAD' if mismatch else TAG).decode().strip()
+        result = self.run_release('--publish', *args, env=env)
+        if mismatch:
+            self.assertFalse((self.root / 'gh-calls').exists())
+            return result, []
         return result, self.gh_calls()
+
+    def test_refuses_mismatched_remote_tag(self):
+        result, _ = self.fake_publish('true', mismatch=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('tags differ', result.stderr)
 
     def test_missing_draft_explains_recovery_without_publishing(self):
         result, calls = self.fake_publish('missing')

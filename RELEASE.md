@@ -31,8 +31,9 @@ its draft without moving it. A manual run without a tag only runs tests.
 gh workflow run ci.yml --ref main -f release_tag=bean-0_9_15
 ```
 
-Review the draft and generated notes on GitHub. To publish from the same
-checkout with an authenticated GitHub CLI, run
+Review the draft and generated notes on GitHub. You can publish from a later
+commit on the same branch while the version is unchanged. The local tag
+must match the GitHub tag. With an authenticated GitHub CLI, run
 
 ```sh
 Scripts/release.sh --publish --dry-run

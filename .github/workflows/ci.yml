@@ -49,7 +49,7 @@ jobs:
             libxml2-dev libxslt1-dev libicu-dev libcurl4-gnutls-dev \
             libcairo2-dev libjpeg-dev libtiff-dev libpng-dev libicns-dev \
             libxt-dev libxmu-dev libxft-dev libxrandr-dev libxfixes-dev \
-            libxcursor-dev \
+            libxcursor-dev libaspell-dev aspell-en fonts-liberation gdb \
             libwv-dev libarchive-dev poppler-utils python3 xvfb xauth fonts-dejavu-core
 
       - name: Build GNUstep dependencies
@@ -59,7 +59,17 @@ jobs:
         run: |
           . "$GNUSTEP_PREFIX/share/GNUstep/Makefiles/GNUstep.sh"
           make -j2
+          make_services
+          # Capture blocked GUI calls before the import test's 90-second alarm.
+          (
+            sleep 50
+            for pid in $(pgrep -u "$USER" -x Bean || true); do
+              sudo gdb -batch -p "$pid" -ex 'thread apply all bt'
+            done
+          ) &
+          monitor=$!
           Tests/run-word-import.sh
+          kill "$monitor" 2>/dev/null || true
           Tests/run-word-export.sh
 
   release:

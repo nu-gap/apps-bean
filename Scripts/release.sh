@@ -49,7 +49,7 @@ tag="bean-${version//./_}"
 head=$(git rev-parse HEAD)
 url=$(git remote get-url --push "$remote")
 if git show-ref --verify --quiet "refs/tags/$tag"; then
-    if [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$head" ]; then
+    if [ "$publish" = false ] && [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$head" ]; then
         echo "Existing tag $tag does not identify HEAD; refusing to move it." >&2
         exit 1
     fi
@@ -70,6 +70,17 @@ if [ "$publish" = true ]; then
         *) echo "Unsupported GitHub remote URL: $url" >&2; exit 1 ;;
     esac
     repository=${repository%.git}
+    # main may have advanced while CI prepared the tagged source.
+    if ! git merge-base --is-ancestor "refs/tags/$tag^{commit}" "$head"; then
+        echo "Release tag $tag is outside the current branch history." >&2
+        exit 1
+    fi
+    remote_tag=$(gh api --hostname "${repository%%/*}" \
+        "repos/${repository#*/}/git/ref/tags/$tag" --jq .object.sha)
+    if [ "$remote_tag" != "$(git rev-parse "refs/tags/$tag")" ]; then
+        echo "Local and GitHub tags differ for $tag. Refusing to publish." >&2
+        exit 1
+    fi
     archive="bean-$version.tar.gz"
     # A draft may exist while CI is uploading: require both nonempty assets.
     if ! ready=$(gh release view "$tag" --repo "$repository" --json isDraft,assets \
